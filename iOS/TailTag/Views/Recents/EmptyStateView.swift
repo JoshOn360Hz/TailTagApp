@@ -1,37 +1,23 @@
 import SwiftUI
 
 struct EmptyStateView: View {
-    // ...existing code...
-    @EnvironmentObject var appSettings: AppSettings
-    
-    var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            
-            Image(systemName: "airplane.circle")
-                .font(.system(size: 80))
-                .foregroundStyle(appSettings.accentColor.opacity(0.5))
-            
-            VStack(spacing: 8) {
-                Text("No Aircraft Yet")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                
-                Text("Tap the + button to add your first aircraft")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
-            }
-            
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    // ...existing code...
-    }
-}
+    var addSpotting: () -> Void
 
-#Preview {
-    EmptyStateView()
-        .environmentObject(AppSettings())
+    var body: some View {
+        VStack(spacing: 12) {
+            HeadingDial().frame(width: 164, height: 164)
+                .padding(.bottom, 14)
+            Text("Your first spotting")
+                .font(.title.bold())
+            Text("Choose a photo and record where you saw the aircraft. Your spottings will appear here.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Add Spotting", systemImage: "plus", action: addSpotting)
+                .primaryAction()
+                .padding(.top, 14)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 340)
+        .padding(28)
+    }
 }

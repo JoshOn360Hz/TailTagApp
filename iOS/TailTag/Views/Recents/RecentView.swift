@@ -1,71 +1,53 @@
 import SwiftUI
 
 struct RecentView: View {
-    @EnvironmentObject var spottingStore: SpottingStore
-    @EnvironmentObject var appSettings: AppSettings
+    @EnvironmentObject private var store: SpottingStore
     @State private var showingAddView = false
-    @State private var selectedSortOption: SortOption = .dateNewest
-    
+    @State private var sort: SortOption = .dateNewest
+
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                LibraryHeader(title: "TailTag")
-                if spottingStore.entries.isEmpty {
-                    EmptyStateView()
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 16) {
-                            HStack {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    LibraryActivityBanner()
+                    if store.entries.isEmpty {
+                        EmptyStateView { showingAddView = true }
+                    } else {
+                        VStack(spacing: 16) {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text("Aircraft")
-                                    .font(.title2)
-                                    .fontWeight(.medium)
-                                    .foregroundStyle(.secondary)
-                                
+                                    .font(.title2.weight(.medium))
+                                    .accessibilityAddTraits(.isHeader)
                                 Spacer()
-                                
-                                Text(selectedSortOption.rawValue)
+                                Text(sort.rawValue)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.trailing)
                             }
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 8)
-                            
-                            ForEach(spottingStore.sortedEntries(by: selectedSortOption)) { entry in
-                                SpottingCardView(entry: entry)
-                            }
+                            .foregroundStyle(.secondary)
+                            SpottingGrid(entries: store.sortedEntries(by: sort))
                         }
-                        .padding(.top, 20)
-                        .padding(.bottom, 100)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: 1120)
                     }
                 }
+                .frame(maxWidth: .infinity)
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(store.entries.isEmpty ? .center : .top, for: .alignment)
+            .groupedPageBackground()
+            .navigationTitle("TailTag")
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $selectedSortOption) {
-                            ForEach(SortOption.allCases) { option in
-                                Label(option.rawValue, systemImage: option.icon)
-                                    .tag(option)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    SortMenu(selection: $sort)
                 }
-                
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showingAddView = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add Spotting", systemImage: "plus") { showingAddView = true }
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }
-        .navigationViewStyle(.stack)
-        .sheet(isPresented: $showingAddView) {
-            AddSpottingView()
-        }
+        .sheet(isPresented: $showingAddView) { SpottingEditor() }
     }
 }

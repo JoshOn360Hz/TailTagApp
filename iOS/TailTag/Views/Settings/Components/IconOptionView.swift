@@ -1,51 +1,59 @@
 import SwiftUI
 
+struct IconPreview: View {
+    let name: String?
+    let size: CGFloat
+
+    // Alternate icons are standalone PNGs in the app bundle, outside Assets.car.
+    static func image(named name: String?) -> UIImage? {
+        let resource = name ?? "icon-default"
+        if let path = Bundle.main.path(forResource: resource, ofType: "png"),
+           let icon = UIImage(contentsOfFile: path) {
+            return icon
+        }
+        return UIImage(named: resource)
+    }
+
+    var body: some View {
+        Image(uiImage: Self.image(named: name) ?? UIImage(resource: .iconDefault))
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
+            .overlay {
+                RoundedRectangle(cornerRadius: size * 0.23).strokeBorder(.primary.opacity(0.08))
+            }
+            .accessibilityHidden(true)
+    }
+}
+
 struct IconOptionView: View {
     let option: (name: String, filename: String?)
     let isSelected: Bool
     @EnvironmentObject private var settings: AppSettings
-    
-    var body: some View {
-        VStack(spacing: 8) {
-            iconImage
-                .resizable()
-                .aspectRatio(1, contentMode: .fit)
-                .cornerRadius(16)
-                .frame(width: 72, height: 72)
-            
-            Text(option.name)
-                .font(.caption)
-                .foregroundColor(.primary)
-        }
-        .padding()
-        .background(Color.secondary.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(isSelected ? settings.accentColor : Color.clear, lineWidth: 3)
-        )
-    }
-    
-    private var iconImage: Image {
-#if canImport(UIKit)
-        let iconName = option.filename ?? "icon-default"
-        if let uiImage = UIImage(named: iconName) {
-            return Image(uiImage: uiImage)
-        } else {
-            return Image(systemName: "app.fill")
-        }
-#else
-        return Image(systemName: "app.fill")
-#endif
-    }
-}
 
-#Preview {
-    HStack {
-        IconOptionView(option: ("Default", nil), isSelected: true)
-            .environmentObject(AppSettings())
-        IconOptionView(option: ("Blue", "icon-blue"), isSelected: false)
-            .environmentObject(AppSettings())
+    var body: some View {
+        VStack(spacing: 10) {
+            IconPreview(name: option.filename, size: 70)
+                .padding(5)
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 21).strokeBorder(settings.accentColor, lineWidth: 2)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.white, settings.accentColor)
+                            .background(.white, in: Circle())
+                            .offset(x: 3, y: 3)
+                            .accessibilityHidden(true)
+                    }
+                }
+            Text(option.name).font(.subheadline.weight(isSelected ? .semibold : .regular))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-    .padding()
 }

@@ -26,64 +26,34 @@ struct ContentView: View {
                     .environmentObject(appSettings)
             }
             .sheet(item: $draft) { draft in
-                AddSpottingView(draft: draft)
+                SpottingEditor(draft: draft)
                     .environmentObject(spottingStore)
                     .environmentObject(appSettings)
             }
     }
 
-    private var mainAppView: AnyView {
+    @ViewBuilder
+    private var mainAppView: some View {
         if #available(iOS 26.0, *) {
-            return AnyView(TabView(selection: $selectedTab) {
-                Tab("Recent", systemImage: "clock", value: TailTagTab.recent) {
-                    RecentView()
-                        .environmentObject(spottingStore)
-                        .environmentObject(appSettings)
-                }
-
-                Tab("Search", systemImage: "magnifyingglass", value: TailTagTab.search, role: .search) {
-                    SearchView(searchText: $searchText)
-                        .environmentObject(spottingStore)
-                        .environmentObject(appSettings)
-                }
-
-                Tab("Settings", systemImage: "gearshape", value: TailTagTab.settings) {
-                    SettingsView()
-                        .environmentObject(spottingStore)
-                        .environmentObject(appSettings)
-                }
-            }
-            .accentColor(appSettings.accentColor)
-            .preferredColorScheme(appSettings.colorScheme)
-            .tabViewStyle(.tabBarOnly)
-            .tabViewSearchActivation(.searchTabSelection)
-            )
-
+            tabs.tabViewSearchActivation(.searchTabSelection)
         } else {
-            return AnyView(TabView(selection: $selectedTab) {
-                Tab("Recent", systemImage: "clock", value: TailTagTab.recent) {
-                    RecentView()
-                        .environmentObject(spottingStore)
-                        .environmentObject(appSettings)
-                }
-
-                Tab("Search", systemImage: "magnifyingglass", value: TailTagTab.search) {
-                    SearchView(searchText: $searchText)
-                        .environmentObject(spottingStore)
-                        .environmentObject(appSettings)
-                }
-
-                Tab("Settings", systemImage: "gearshape", value: TailTagTab.settings) {
-                    SettingsView()
-                        .environmentObject(spottingStore)
-                        .environmentObject(appSettings)
-                }
-            }
-            .accentColor(appSettings.accentColor)
-            .preferredColorScheme(appSettings.colorScheme)
-            .tabViewStyle(.tabBarOnly)
-            )
+            tabs
         }
+    }
+
+    private var tabs: some View {
+        TabView(selection: $selectedTab) {
+            Tab("TailTag", systemImage: "book.closed", value: TailTagTab.recent) {
+                RecentView()
+            }
+            Tab("Settings", systemImage: "gearshape", value: TailTagTab.settings) {
+                SettingsView()
+            }
+            Tab("Search", systemImage: "magnifyingglass", value: TailTagTab.search, role: .search) {
+                SearchView(searchText: $searchText)
+            }
+        }
+        .tabViewStyle(.tabBarOnly)
     }
 
     private func handleRequest() async {

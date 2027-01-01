@@ -5,11 +5,11 @@ struct AppSettingsView: View {
     @EnvironmentObject var spottingStore: SpottingStore
     @State private var confirmRecovery = false
     @State private var showResetConfirmation = false
-    
+
     @State private var errorMessage: String?
 
     var body: some View {
-        Section("App") {
+        Section {
             if spottingStore.canRecover {
                 Button("Recover Missing Spottings", systemImage: "clock.arrow.circlepath") {
                     confirmRecovery = true
@@ -22,43 +22,8 @@ struct AppSettingsView: View {
                     Text("Add missing records from earlier versions of TailTag. This may bring back intentionally deleted spottings. Existing entries won’t be replaced.")
                 }
             }
-            Link(destination: URL(string: "mailto:joshcumulus@proton.me?subject=TailTag%20App%20Support")!) {
-                HStack {
-                    Image(systemName: "envelope")
-                        .foregroundColor(appSettings.accentColor)
-                        .frame(width: 25)
-                    Text("Need Help?")
-                        .foregroundColor(.primary)
-                    Spacer()
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            
-            Button {
-                appSettings.hasCompletedOnboarding = false
-            } label: {
-                HStack {
-                    Image(systemName: "play.circle")
-                        .foregroundColor(appSettings.accentColor)
-                        .frame(width: 25)
-                    Text("Replay Onboarding")
-                        .foregroundColor(.primary)
-                }
-            }
-            
-            Button(role: .destructive) {
-                showResetConfirmation = true
-            } label: {
-                HStack {
-                    Image(systemName: "arrow.clockwise")
-                        .foregroundColor(.red)
-                        .frame(width: 25)
-                    Text("Reset App")
-                }
-            }
-            .alert("Reset All Settings", isPresented: $showResetConfirmation) {
+            TrashButton(title: "Reset App") { showResetConfirmation = true }
+            .alert("Reset TailTag and Delete Spottings?", isPresented: $showResetConfirmation) {
                 Button("Cancel", role: .cancel) { }
                 Button("Reset", role: .destructive) {
                     resetAppSettings()
@@ -69,7 +34,7 @@ struct AppSettingsView: View {
         }
         .libraryAlert($errorMessage)
     }
-    
+
     private func resetAppSettings() {
         do { try spottingStore.clearAllEntries() }
         catch {

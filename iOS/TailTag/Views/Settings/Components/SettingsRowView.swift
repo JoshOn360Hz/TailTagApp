@@ -4,50 +4,17 @@ struct SettingsRowView: View {
     let icon: String
     let title: String
     let iconColor: Color
-    let action: (() -> Void)?
-    
-    init(icon: String, title: String, iconColor: Color = .blue, action: (() -> Void)? = nil) {
-        self.icon = icon
-        self.title = title
-        self.iconColor = iconColor
-        self.action = action
-    }
-    
-    var body: some View {
-        Button {
-            action?()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundStyle(iconColor)
-                    .frame(width: 24)
-                
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                
-                Spacer()
-                
-                if action != nil {
-                    Image(systemName: "chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 8)
-        }
-        .buttonStyle(PlainButtonStyle())
-    }
-}
 
-#Preview {
-    SettingsRowView(
-        icon: "app.badge",
-        title: "App Icon",
-        iconColor: .blue
-    ) {
-        print("Tapped")
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(iconColor.gradient, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(title).foregroundStyle(.primary)
+        }
+        .padding(.vertical, 2)
     }
-    .padding()
 }

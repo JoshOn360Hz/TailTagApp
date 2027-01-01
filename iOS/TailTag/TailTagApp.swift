@@ -13,6 +13,8 @@ struct TailTagApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack { libraryContent }
+                .tint(appSettings.accentColor)
+                .preferredColorScheme(appSettings.colorScheme)
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
                         TailTagIntentRouter.requestSpottingOpen(for: id)
@@ -50,12 +52,11 @@ struct TailTagApp: App {
             .sheet(isPresented: $browsingPartialLibrary) {
                 NavigationStack {
                     ScrollView {
-                        LazyVStack {
-                            ForEach(spottingStore.entries) { entry in
-                                SpottingCardView(entry: entry)
-                            }
-                        }
+                        SpottingGrid(entries: spottingStore.entries)
+                            .padding()
                     }
+                    .groupedPageBackground()
+                    .navigationBarTitleDisplayMode(.inline)
                     .navigationTitle("Read-Only Library")
                     .toolbar {
                         Button("Done") { browsingPartialLibrary = false }
@@ -75,13 +76,11 @@ struct TailTagApp: App {
                 }
         } else {
             VStack(spacing: 0) {
-                LibraryHeader(title: "TailTag")
+                LibraryActivityBanner()
                 Spacer()
                 if spottingStore.migrationProgress != nil {
                     VStack(spacing: 16) {
-                        Image(systemName: "airplane.circle.fill")
-                            .font(.system(size: 68))
-                            .foregroundStyle(appSettings.accentColor)
+                        HeadingDial().frame(width: 132)
                         Text("Preparing your spottings")
                             .font(.title2.bold())
                         Text("Your original logbook and photos will stay on this device.")

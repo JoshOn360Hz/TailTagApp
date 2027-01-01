@@ -1,133 +1,138 @@
-//
-//  SpottingCardView.swift
-//  TailTag
-//
-//  Created by Josh Mansfield on 25/06/2025.
-//
-
 import SwiftUI
+
+struct SpottingGrid: View {
+    let entries: [SpottingEntry]
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 315), spacing: 18)], spacing: 18) {
+            ForEach(entries) { entry in
+                SpottingCardView(entry: entry)
+            }
+        }
+    }
+}
 
 struct SpottingCardView: View {
     let entry: SpottingEntry
-    @EnvironmentObject var appSettings: AppSettings
+    var compact = false
+
     @EnvironmentObject private var store: SpottingStore
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var thumbnail: UIImage?
     @State private var count = 0
     @State private var showingDetail = false
-    
+
     var body: some View {
-        Button {
-            showingDetail = true
-        } label: {
-            ZStack {
-                // Background Image (First Photo)
-                if let uiImage = thumbnail {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(height: 200)
-                        .clipped()
-                } else {
-                    // Placeholder with gradient
-                    LinearGradient(
-                        colors: [appSettings.accentColor.opacity(0.3), appSettings.accentColor.opacity(0.6)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .frame(height: 200)
-                    .overlay {
-                        Image(systemName: "airplane")
-                            .font(.system(size: 60))
-                            .foregroundStyle(.white.opacity(0.7))
+        Button { showingDetail = true } label: {
+            if compact && !textSize.isAccessibilitySize {
+                HStack(spacing: 14) {
+                    photo.frame(width: 86, height: 80)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.registration).font(.headline)
+                        Text(entry.airline).font(.subheadline)
+                        Text("\(entry.location) · \(entry.timestamp.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.bold()).foregroundStyle(.tertiary)
                 }
-                
-                // Aircraft Type Overlay (Top Right)
-                VStack {
-                    HStack {
-                        Spacer()
-                        
-                        HStack(spacing: 8) {
-                            // Photo count badge
+                .padding(10)
+                .padding(.trailing, 4)
+                .logbookPanel()
+            } else {
+                VStack(spacing: 0) {
+                    photo.aspectRatio(1.85, contentMode: .fit)
+                        .overlay(alignment: .topTrailing) {
                             if count > 1 {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "photo.stack.fill")
-                                        .font(.subheadline)
-                                    Text("\(count)")
-                                        .font(.subheadline)
-                                        .fontWeight(.bold)
-                                }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(.black.opacity(0.5))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                            
-                            // Aircraft type
-                            if let aircraftType = entry.aircraftType {
-                                Text(aircraftType)
-                                    .font(.headline)
-                                    .fontWeight(.bold)
+                                Label("\(count)", systemImage: "photo.stack")
+                                    .font(.caption.bold())
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(.black.opacity(0.5))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .background(.black.opacity(0.6), in: Capsule())
+                                    .padding(12)
+                                    .accessibilityLabel("\(count) photos")
                             }
                         }
-                        .padding(.trailing, 16)
-                        .padding(.top, 16)
-                    }
-                    Spacer()
-                }
-                
-                // Registration and Airline Overlay (Bottom)
-                VStack {
-                    Spacer()
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.registration)
-                                .font(.title2)
-                                .fontWeight(.bold)
-                                .foregroundStyle(.white)
-                            
-                            Text(entry.airline)
-                                .font(.title3)
-                                .foregroundStyle(.white.opacity(0.9))
-                            
-                            Text(DateFormatter.spottingCard.string(from: entry.timestamp))
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.8))
+                    VStack(alignment: .leading, spacing: 7) {
+                        AircraftTitle(entry: entry)
+                        Divider().padding(.vertical, 4)
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                place.lineLimit(1)
+                                Spacer(minLength: 8)
+                                date.fixedSize()
+                            }
+                            VStack(alignment: .leading) { place; date }
                         }
-                        Spacer()
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                    .background(
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.7)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+                    .padding(16)
                 }
+                .logbookPanel()
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .shadow(color: .black.opacity(0.1), radius: 10, x: 0, y: 5)
-            .padding(.horizontal, 16)
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         .task(id: store.revision) {
             let preview = await store.preview(for: entry.id)
             guard !Task.isCancelled else { return }
             (thumbnail, count) = preview
         }
         .onDisappear { thumbnail = nil }
-        .sheet(isPresented: $showingDetail) {
-            SpottingDetailView(entry: entry)
+        .sheet(isPresented: $showingDetail) { SpottingDetailView(entry: entry) }
+    }
+
+    private var photo: some View {
+        Color(.tertiarySystemGroupedBackground)
+            .overlay {
+                if let thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                } else {
+                    HeadingDial().padding(10)
+                }
+            }
+            .clipped()
+    }
+
+    private var place: some View { Label(entry.location, systemImage: "mappin") }
+    private var date: some View { Text(entry.timestamp, format: .dateTime.day().month().year()) }
+}
+
+private struct AircraftTitle: View {
+    let entry: SpottingEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    registration.fixedSize()
+                    Spacer(minLength: 10)
+                    type.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) { registration; type }
+            }
+            Text(entry.airline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var registration: some View {
+        Text(entry.registration)
+            .font(.title2.bold())
+            .fontDesign(.rounded)
+    }
+
+    @ViewBuilder private var type: some View {
+        if let aircraft = entry.aircraftType, !aircraft.isEmpty {
+            Text(aircraft)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
     }
 }
-
-

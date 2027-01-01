@@ -7,7 +7,14 @@ struct TailTagSearchEntity: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "TailTag Search"
     static var defaultQuery = TailTagSearchEntityQuery()
 
-    let id: String
+    @Property(title: "Search Text", description: "The search terms for aircraft photos, such as G-XWBA, Emirates A380 or Heathrow yesterday.")
+    private(set) var searchText: String
+
+    var id: String { searchText }
+
+    init(id: String) {
+        searchText = id
+    }
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(id)")
@@ -63,7 +70,7 @@ struct TailTagPhotoSearchIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let searchText = search.id
+        let searchText = search.searchText
         guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw $search.needsValueError("Which aircraft, airline or airport?")
         }

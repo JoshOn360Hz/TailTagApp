@@ -1,22 +1,18 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject var appSettings: AppSettings
+    @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                LibraryHeader(title: "Settings")
-                List {
-                    AppearanceSettingsView(settings: appSettings)
-                    AppSettingsView()
-                    iCloudSyncSettingsView()
-                    AboutSettingsView()
-                }
+            List {
+                AppearanceSettingsView(settings: settings)
+                iCloudSyncSettingsView()
+                AboutSettingsView()
+                AppSettingsView()
             }
-            .background(Color(.systemGroupedBackground))
+            .safeAreaInset(edge: .top, spacing: 0) { LibraryActivityBanner() }
             .navigationTitle("Settings")
-            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

@@ -5,20 +5,41 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Keep the same property identifiers for Shortcuts on earlier versions of iOS.
+extension EntityProperty where Value.ValueType == String {
+    convenience init(title: LocalizedStringResource, description: LocalizedStringResource) {
+        if #available(iOS 27.3, *) {
+            self.init(title: title, description: description, authenticationPolicy: nil)
+        } else {
+            self.init(title: title)
+        }
+    }
+}
+
+private extension EntityProperty where Value.ValueType == Date {
+    convenience init(title: LocalizedStringResource, description: LocalizedStringResource) {
+        if #available(iOS 27.3, *) {
+            self.init(title: title, description: description, authenticationPolicy: nil)
+        } else {
+            self.init(title: title)
+        }
+    }
+}
+
 struct TailTagSpottingEntity: IndexedEntity, Hashable {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "TailTag Spotting"
     static var defaultQuery = TailTagSpottingEntityQuery()
 
     let id: String
-    @Property(title: "Registration")
+    @Property(title: "Registration", description: "The aircraft’s registration or tail number, such as G-XWBA.")
     var registration: String
-    @Property(title: "Airline")
+    @Property(title: "Airline", description: "The airline operating the aircraft at the time of the sighting.")
     var airline: String
-    @Property(title: "Location")
+    @Property(title: "Location", description: "Where the aircraft was seen, such as an airport name or code.")
     var location: String
-    @Property(title: "Aircraft Type")
+    @Property(title: "Aircraft Type", description: "The aircraft model, such as Airbus A350, if recorded.")
     var aircraftType: String?
-    @Property(title: "Date Spotted")
+    @Property(title: "Date Spotted", description: "The date and time the aircraft was seen.")
     var timestamp: Date
     let notes: String?
     let thumbnailData: Data?
@@ -138,11 +159,15 @@ struct TailTagPhotoAssetEntityQuery: EntityQuery {
 
 struct OpenTailTagSpottingIntent: OpenIntent {
     static var title: LocalizedStringResource { "Open TailTag Spotting" }
+    static var description: IntentDescription {
+        "Opens a saved aircraft sighting in TailTag to view its photos and details."
+    }
     static var openAppWhenRun: Bool { true }
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { [.foreground(.immediate)] }
 
-    @Parameter(title: "Spotting") var target: TailTagSpottingEntity
+    @Parameter(title: "Spotting", description: "The specific sighting to open from the user’s TailTag logbook.")
+    var target: TailTagSpottingEntity
 
     func perform() async throws -> some IntentResult {
         await TailTagIntentRouter.requestSpottingOpen(for: target.id)

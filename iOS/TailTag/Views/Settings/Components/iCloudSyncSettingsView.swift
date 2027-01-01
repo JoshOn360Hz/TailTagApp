@@ -12,7 +12,7 @@ struct iCloudSyncSettingsView: View {
     var body: some View {
         Section {
             Toggle(isOn: $appSettings.iCloudSyncEnabled) {
-                Label("iCloud Sync", systemImage: "icloud")
+                SettingsRowView(icon: "icloud.fill", title: "iCloud Sync", iconColor: .blue)
             }
             .onChange(of: appSettings.iCloudSyncEnabled) { showRestartAlert = true }
 
@@ -35,9 +35,13 @@ struct iCloudSyncSettingsView: View {
                 }
             }
         } header: {
-            Text("iCloud")
+            Text("Library")
         } footer: {
-            Text("TailTag uses the same library with sync on or off. Times show successful iCloud operations since opening the app. Changes can take time to appear on other devices.")
+            if store.library?.usesCloud == true {
+                Text("Times show successful syncs since opening TailTag. Changes may take time to appear on other devices.")
+            } else {
+                Text("Sync your logbook and photos across devices using the same Apple Account. Your library stays on this device.")
+            }
         }
         .alert("Restart Required", isPresented: $showRestartAlert) {
             Button("OK", role: .cancel) {}

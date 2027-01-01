@@ -64,25 +64,7 @@ enum LibraryActivity: Equatable {
     }
 }
 
-// Keep the title and activity together. Otherwise iOS can collapse a
-// navigation title when the banner moves the scroll view below the bar.
-struct LibraryHeader: View {
-    let title: LocalizedStringKey
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title)
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-            LibraryActivityBanner()
-        }
-    }
-}
-
-private struct LibraryActivityBanner: View {
+struct LibraryActivityBanner: View {
     @EnvironmentObject private var store: SpottingStore
     @EnvironmentObject private var settings: AppSettings
 
@@ -155,9 +137,7 @@ private struct LibraryActivityBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.primary.opacity(0.08)))
-        .shadow(color: .black.opacity(0.07), radius: 6, y: 3)
+        .logbookPanel(radius: 18)
         .frame(maxWidth: 560)
         .accessibilityIdentifier("library.activity")
     }

@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct AppIconPickerView: View {
-    @Binding var currentIcon: String?
-    @EnvironmentObject var settings: AppSettings
-    @Environment(\.dismiss) private var dismiss
-    
-    let iconOptions: [(name: String, filename: String?)] = [
+    @EnvironmentObject private var settings: AppSettings
+    @State private var errorMessage: String?
+    @State private var changing = false
+
+    static let options: [(name: String, filename: String?)] = [
         ("Default", nil),
         ("Dark Blue", "icon-dark-blue"),
         ("Dark Green", "icon-dark-green"),
@@ -19,59 +19,48 @@ struct AppIconPickerView: View {
         ("Light Purple", "icon-light-purple"),
         ("Light Red", "icon-light-red")
     ]
-    
+
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 16)], spacing: 20) {
-                ForEach(iconOptions, id: \.filename) { option in
-                    Button {
-                        selectIcon(option.filename)
-                    } label: {
-                        IconOptionView(option: option, isSelected: option.filename == currentIcon)
-                            .environmentObject(settings)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 94), spacing: 8)], spacing: 24) {
+                ForEach(Self.options, id: \.filename) { option in
+                    Button { selectIcon(option.filename) } label: {
+                        IconOptionView(option: option, isSelected: option.filename == settings.currentAppIcon)
                     }
+                    .buttonStyle(.plain)
+                    .disabled(changing)
                 }
             }
-            .padding()
+            .padding(20)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
         }
+        .groupedPageBackground()
         .navigationTitle("App Icon")
         .navigationBarTitleDisplayMode(.inline)
-    }
-    
-    private func changeAppIcon(to iconName: String?) {
-#if canImport(UIKit)
-        guard UIApplication.shared.supportsAlternateIcons else { return }
-        
-        UIApplication.shared.setAlternateIconName(iconName) { error in
-            if let error = error {
-                print("Failed to change icon: \(error.localizedDescription)")
-            } else {
-                print("App icon changed to: \(iconName ?? "default")")
-            }
-        }
-#endif
-    }
-    
-    private func selectIcon(_ iconName: String?) {
-        changeAppIcon(to: iconName)
-        currentIcon = iconName
-        settings.currentAppIcon = iconName
-        
-        // Haptic feedback
-#if canImport(UIKit)
-        let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
-        impactFeedback.impactOccurred()
-#endif
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            dismiss()
+        .onAppear { settings.currentAppIcon = UIApplication.shared.alternateIconName }
+        .alert("Couldn’t Change Icon", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
         }
     }
-}
 
-#Preview {
-    NavigationView {
-        AppIconPickerView(currentIcon: .constant(nil))
-            .environmentObject(AppSettings())
+    private func selectIcon(_ name: String?) {
+        guard settings.currentAppIcon != name else { return }
+        guard UIApplication.shared.supportsAlternateIcons else {
+            errorMessage = "Alternate icons are unavailable on this device."
+            return
+        }
+        changing = true
+        Task {
+            defer { changing = false }
+            do {
+                try await UIApplication.shared.setAlternateIconName(name)
+                settings.currentAppIcon = name
+            } catch { errorMessage = error.localizedDescription }
+        }
     }
 }

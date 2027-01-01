@@ -179,6 +179,19 @@ final class SearchTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoSearchEntityPreservesShortcutIdentifiers() async throws {
+        let query = TailTagSearchEntityQuery()
+        let identifiers = ["G-XWBA", "Emirates A380", "Heathrow yesterday"]
+        let restored = try await query.entities(for: identifiers)
+        XCTAssertEqual(restored.map(\.id), identifiers)
+        XCTAssertEqual(restored.map(\.searchText), identifiers)
+
+        let matches = try await query.entities(matching: "  G-XWBA  ")
+        XCTAssertEqual(matches.map(\.searchText), ["G-XWBA"])
+        XCTAssertEqual(TailTagPhotoSearchIntent(searchText: "Emirates A380").search.id, "Emirates A380")
+    }
+
+    @MainActor
     func testForegroundRoutesAndPrefilledForm() async throws {
         let router = TailTagIntentRouter.shared
         let previous = router.request

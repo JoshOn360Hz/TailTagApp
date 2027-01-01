@@ -1,10 +1,3 @@
-//
-//  SpottingDetailView.swift
-//  TailTag
-//
-//  Created by Josh Mansfield on 25/06/2025.
-//
-
 import AppIntents
 import SwiftUI
 
@@ -17,149 +10,109 @@ struct SpottingDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editing: SpottingEntry?
     @State private var showingDeleteAlert = false
-    
+
     @State private var errorMessage: String?
 
-    var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Photo Gallery with TabView
-                    TabView {
-                        ForEach(Array((current.photos.isEmpty ? [Data()] : current.photos).enumerated()), id: \.offset) { index, photoData in
-                            if let uiImage = UIImage(data: photoData), !photoData.isEmpty {
-                                Image(uiImage: uiImage)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                                    .frame(maxHeight: 300)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                            } else {
-                                // Placeholder with gradient
-                                LinearGradient(
-                                    colors: [appSettings.accentColor.opacity(0.3), appSettings.accentColor.opacity(0.6)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                                .frame(height: 200)
-                                .overlay {
-                                    Image(systemName: "airplane")
-                                        .font(.system(size: 60))
-                                        .foregroundStyle(.white.opacity(0.7))
-                                }
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                            }
-                        }
-                    }
-                    .tabViewStyle(.page)
-                    .frame(height: 320)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 20)
-                    
-                    // Details List
-                    VStack(spacing: 0) {
-                        // Registration
-                        DetailRowView(
-                            icon: "airplane",
-                            title: "Registration",
-                            value: current.registration,
-                            iconColor: appSettings.accentColor
-                        )
-                        
-                        Divider()
-                            .padding(.leading, 60)
-                        
-                        // Airline
-                        DetailRowView(
-                            icon: "building.2",
-                            title: "Airline",
-                            value: current.airline,
-                            iconColor: appSettings.accentColor
-                        )
-                        
-                        Divider()
-                            .padding(.leading, 60)
-                        
-                        // Location
-                        DetailRowView(
-                            icon: "location",
-                            title: "Location",
-                            value: current.location,
-                            iconColor: appSettings.accentColor
-                        )
-                        
-                        if let aircraftType = current.aircraftType, !aircraftType.isEmpty {
-                            Divider()
-                                .padding(.leading, 60)
-                            
-                            DetailRowView(
-                                icon: "airplane.departure",
-                                title: "Aircraft Type",
-                                value: aircraftType,
-                                iconColor: appSettings.accentColor
-                            )
-                        }
-                        
-                        Divider()
-                            .padding(.leading, 60)
-                        
-                        // Date & Time
-                        DetailRowView(
-                            icon: "calendar",
-                            title: "Spotted",
-                            value: DateFormatter.spottingDetail.string(from: current.timestamp),
-                            iconColor: appSettings.accentColor
-                        )
-                        
-                        if let notes = current.notes, !notes.isEmpty {
-                            Divider()
-                                .padding(.leading, 60)
-                            
-                            DetailRowView(
-                                icon: "note.text",
-                                title: "Notes",
-                                value: notes,
-                                iconColor: appSettings.accentColor,
-                                isMultiline: true
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 24)
-                    .background(.regularMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal, 20)
-                    .padding(.top, 20)
-                    .padding(.bottom, 40)
-                }
-            }
-            .navigationTitle("Aircraft Details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
-                
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Button {
-                            editing = loaded
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                        }
+    @State private var photoIndex = 0
+    @State private var fullScreen = false
 
-                        Button(role: .destructive) {
-                            showingDeleteAlert = true
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if current.photos.isEmpty {
+                        HeadingDial().frame(height: 144).frame(maxWidth: .infinity)
+                            .overlay(alignment: .bottomTrailing) {
+                                if loaded == nil { ProgressView() }
+                            }
+                    } else {
+                        gallery
+                            .aspectRatio(1.45, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 22))
+                            .overlay(alignment: .bottomTrailing) {
+                                if current.photos.count > 1 {
+                                    Text("\(photoIndex + 1) / \(current.photos.count)")
+                                        .font(.caption.bold().monospacedDigit())
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(.black.opacity(0.6), in: Capsule())
+                                        .padding(12)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .overlay(alignment: .topTrailing) {
+                                Button("View Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                                    fullScreen = true
+                                }
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .background(.black.opacity(0.55), in: Circle())
+                                .padding(10)
+                            }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(current.airline).font(.title.bold())
+                        if let type = current.aircraftType, !type.isEmpty {
+                            Text(type).font(.title3).foregroundStyle(.secondary)
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                    }
+                    .textSelection(.enabled)
+
+                    VStack(spacing: 14) {
+                        detail("Location", icon: "mappin.and.ellipse", value: current.location)
+                        Divider().padding(.leading, 40)
+                        detail("Spotted", icon: "calendar", value: DateFormatter.spottingDetail.string(from: current.timestamp))
+                    }
+                    .padding(18)
+                    .logbookPanel()
+                    if let notes = current.notes, !notes.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Notes").font(.headline)
+                            Text(notes).textSelection(.enabled)
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 740)
+                .frame(maxWidth: .infinity)
+            }
+            .groupedPageBackground()
+            .centeredSheetTitle(Text(verbatim: current.registration))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Spotting Actions", systemImage: "ellipsis") {
+                        Button("Edit", systemImage: "pencil") { editing = loaded }
+                        Button("Copy Registration", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = current.registration
+                        }
+                        TrashButton(title: "Delete") { showingDeleteAlert = true }
                     }
                     .disabled(!spottingStore.ready || loaded == nil)
                 }
             }
+        }
+        .fullScreenCover(isPresented: $fullScreen) {
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                gallery.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Button("Close", systemImage: "xmark") { fullScreen = false }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: Circle())
+                    .padding()
+            }
+            .tint(.white)
+            .preferredColorScheme(.dark)
+        }
+        .onChange(of: current.photos.count) { _, count in
+            photoIndex = min(photoIndex, max(0, count - 1))
+            if count == 0 { fullScreen = false }
         }
         .libraryAlert($errorMessage)
         .task(id: spottingStore.revision) {
@@ -171,7 +124,7 @@ struct SpottingDetailView: View {
             } catch { errorMessage = error.localizedDescription }
         }
         .sheet(item: $editing) { original in
-            EditSpottingView(spotting: original)
+            SpottingEditor(spotting: original)
         }
         .alert("Delete Spotting", isPresented: $showingDeleteAlert) {
             Button("Cancel", role: .cancel) { }
@@ -191,36 +144,41 @@ struct SpottingDetailView: View {
             }
         }
     }
-}
 
-struct DetailRowView: View {
-    let icon: String
-    let title: String
-    let value: String
-    let iconColor: Color
-    var isMultiline: Bool = false
-    
-    var body: some View {
-        HStack(alignment: isMultiline ? .top : .center, spacing: 16) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(iconColor)
-                .frame(width: 24)
-                .padding(.top, isMultiline ? 2 : 0)
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                
-                Text(value)
-                    .font(.body)
-                    .fontWeight(.medium)
-                    .multilineTextAlignment(.leading)
+    private var gallery: some View {
+        TabView(selection: $photoIndex) {
+            ForEach(current.photos.indices, id: \.self) { index in
+                if let image = UIImage(data: current.photos[index]) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: fullScreen ? .fit : .fill)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .clipped()
+                        .contentShape(Rectangle())
+                        .onTapGesture { fullScreen.toggle() }
+                        .accessibilityLabel("Photo \(index + 1) of \(current.photos.count)")
+                        .tag(index)
+                } else {
+                    ContentUnavailableView("Photo unavailable", systemImage: "photo")
+                        .tag(index)
+                }
             }
-            
-            Spacer()
         }
-        .padding(.vertical, 12)
+        .tabViewStyle(.page(indexDisplayMode: fullScreen && current.photos.count > 1 ? .always : .never))
+        .indexViewStyle(.page(backgroundDisplayMode: .automatic))
+    }
+
+    private func detail(_ title: String, icon: String, value: String) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: icon).foregroundStyle(appSettings.accentColor)
+                .font(.title3).frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
+                Text(value).font(.body.weight(.medium)).textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

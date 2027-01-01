@@ -1,101 +1,74 @@
 import SwiftUI
 
 struct SearchView: View {
-    @EnvironmentObject var spottingStore: SpottingStore
-    @EnvironmentObject var appSettings: AppSettings
-    @Binding private var searchText: String
-    private let usesLocalSearchField: Bool
-    @State private var selectedSortOption: SortOption = .dateNewest
-    
-    init(searchText: Binding<String>, usesLocalSearchField: Bool = true) {
-        _searchText = searchText
-        self.usesLocalSearchField = usesLocalSearchField
-    }
-    
-    
-    var body: some View {
-        let filteredAndSortedEntries = spottingStore.filteredAndSortedEntries(searchText: searchText, sortOption: selectedSortOption)
-        NavigationView {
-            VStack(spacing: 0) {
-                LibraryHeader(title: "Search")
-                if spottingStore.entries.isEmpty {
-                    EmptyStateView()
-                } else if !searchText.isEmpty && filteredAndSortedEntries.isEmpty {
-                    VStack(spacing: 16) {
-                        Spacer()
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 60))
-                            .foregroundStyle(.secondary)
-                        
-                        Text("No Results")
-                            .font(.title2)
-                            .fontWeight(.semibold)
-                        
-                        Text("No spottings match \"\(searchText)\"")
-                            .foregroundStyle(.secondary)
-                        
-                        Spacer()
-                    }
-                    .padding(.horizontal, 24)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 16) {
-                            if !searchText.isEmpty {
-                                HStack {
-                                    Text("Results for \"\(searchText)\"")
-                                        .font(.headline)
-                                        .foregroundStyle(.secondary)
-                                    
-                                    Spacer()
-                                    
-                                    Text("\(filteredAndSortedEntries.count)")
-                                        .font(.caption)
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 20)
-                                .padding(.bottom, 8)
-                            }
-                            
-                            ForEach(filteredAndSortedEntries) { entry in
-                                SpottingCardView(entry: entry)
-                            }
-                        }
-                        .padding(.top, 20)
-                        .padding(.bottom, 100)
-                    }
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(SearchableIfNeeded(isEnabled: usesLocalSearchField, searchText: $searchText))
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $selectedSortOption) {
-                            ForEach(SortOption.allCases) { option in
-                                Label(option.rawValue, systemImage: option.icon)
-                                    .tag(option)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
-                }
-            }
-        }
-        .navigationViewStyle(.stack)
-    }
-}
-
-private struct SearchableIfNeeded: ViewModifier {
-    let isEnabled: Bool
+    @EnvironmentObject private var store: SpottingStore
     @Binding var searchText: String
+    @State private var sort: SortOption = .dateNewest
+    @State private var adding = false
 
-    func body(content: Content) -> some View {
-        if isEnabled {
-            content.searchable(text: $searchText, prompt: "Aircraft, airlines, places, dates…")
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LibraryActivityBanner()
+                if store.entries.isEmpty {
+                    ContentUnavailableView {
+                        Label("Nothing to search yet", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("Add a spotting to look up tail numbers, airlines, places and dates.")
+                    } actions: {
+                        Button("Add Spotting") { adding = true }.primaryAction()
+                    }
+                } else {
+                    results
+                }
+            }
+            .defaultScrollAnchor(store.entries.isEmpty ? .center : .top, for: .alignment)
+            .scrollDismissesKeyboard(.interactively)
+            .groupedPageBackground()
+            .navigationTitle("Search")
+            .searchable(text: $searchText, prompt: "Registration, airline, place, date")
+            .searchSuggestions {
+                if searchText.isEmpty && !store.entries.isEmpty {
+                    ForEach(["Today", "This week", "This month", "Last month", "This year"], id: \.self) { term in
+                        Label(term, systemImage: "calendar").searchCompletion(term)
+                    }
+                }
+            }
+            .autocorrectionDisabled()
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SortMenu(selection: $sort)
+                }
+            }
+            .sheet(isPresented: $adding) { SpottingEditor() }
+        }
+    }
+
+    @ViewBuilder private var results: some View {
+        let matches = store.filteredAndSortedEntries(searchText: searchText, sortOption: sort)
+        if matches.isEmpty {
+            ContentUnavailableView.search(text: searchText)
+                .padding(.top, 36)
+            Button("Clear Search") { searchText = "" }.buttonStyle(.bordered)
         } else {
-            content
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if !searchText.isEmpty {
+                    HStack {
+                        Text("Results for “\(searchText)”").font(.headline)
+                        Spacer()
+                        Text(matches.count, format: .number).font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 8)
+                }
+                ForEach(matches) { entry in
+                    SpottingCardView(entry: entry, compact: true)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
     }
 }
