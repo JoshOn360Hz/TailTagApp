@@ -1,7 +1,6 @@
 import AppIntents
 import Combine
 import Foundation
-import SwiftData
 import SwiftUI
 
 struct TailTagSearchEntity: AppEntity {
@@ -28,21 +27,27 @@ struct TailTagSearchEntityQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [TailTagSearchEntity] {
-        await MainActor.run {
-            TailTagSpottingEntityStore.suggestedSearchTerms()
-                .map { TailTagSearchEntity(id: $0) }
+        let entries = try await SpottingReader.current().entries(limit: 12)
+        var seen = Set<String>()
+        var suggestions = [TailTagSearchEntity]()
+        for entry in entries {
+            for term in [entry.registration, entry.location, entry.airline, entry.aircraftType ?? ""] {
+                let text = term.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty, seen.insert(text.lowercased()).inserted {
+                    suggestions.append(TailTagSearchEntity(id: text))
+                    if suggestions.count == 12 { return suggestions }
+                }
+            }
         }
+        return suggestions
     }
 }
 
 struct TailTagPhotoSearchIntent: AppIntent {
     static var title: LocalizedStringResource { "Show TailTag Photos" }
     static var description: IntentDescription {
-        "Opens TailTag and shows aircraft photos matching a registration, airline, aircraft type, or location."
+        "Shows aircraft photos matching a registration, airline, type, airport or date. Combine terms like Emirates A380 or Heathrow yesterday."
     }
-    static var openAppWhenRun: Bool { true }
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { [.foreground(.dynamic)] }
 
     @Parameter(title: "Search", description: "A registration, airline, aircraft type, or location to show in TailTag.")
     var search: TailTagSearchEntity
@@ -59,36 +64,37 @@ struct TailTagPhotoSearchIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let searchText = search.id
-        let results = await TailTagIntentPhotoSearch.results(matching: searchText)
-        let dialog = IntentDialog(
-            full: "I found \(results.count) TailTag photo results for \(searchText).",
-            supporting: "Found \(results.count) TailTag results."
-        )
-
-        await TailTagIntentRouter.requestPhotoSearch(for: searchText)
+        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw $search.needsValueError("Which aircraft, airline or airport?")
+        }
+        // The fifth match only determines whether to offer Show More.
+        let results = try await SpottingReader.current().withPhotos(SpottingSearch(searchText), limit: 5)
+        let dialog: IntentDialog
+        switch results.count {
+        case 0: dialog = "No matching photos are available on this device."
+        case 1: dialog = "I found one matching spotting with photos."
+        case 5...: dialog = "Here are the four most recent matches. Open TailTag to see more."
+        default: dialog = "I found \(results.count) matching spottings with photos."
+        }
         return .result(dialog: dialog, view: TailTagPhotoSearchSnippet(searchText: searchText, results: results))
     }
 }
 
-@available(iOS 26.0, *)
 @AppIntent(schema: .system.search)
 struct TailTagSystemSearchIntent: ShowInAppSearchResultsIntent {
     static var searchScopes: [StringSearchScope] = [.general]
     static var openAppWhenRun: Bool { true }
-    static var supportedModes: IntentModes { [.foreground(.dynamic)] }
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.foreground(.immediate)] }
 
     var criteria: StringSearchCriteria
 
-    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let searchText = criteria.term
-        let results = await TailTagIntentPhotoSearch.results(matching: searchText)
-        let dialog = IntentDialog(
-            full: "I found \(results.count) TailTag photo results for \(searchText).",
-            supporting: "Found \(results.count) TailTag results."
-        )
+    init() {}
+    init(searchText: String) { criteria = StringSearchCriteria(term: searchText) }
 
-        await TailTagIntentRouter.requestPhotoSearch(for: searchText)
-        return .result(dialog: dialog, view: TailTagPhotoSearchSnippet(searchText: searchText, results: results))
+    func perform() async throws -> some IntentResult {
+        await TailTagIntentRouter.requestPhotoSearch(for: criteria.term)
+        return .result()
     }
 }
 
@@ -126,37 +132,26 @@ struct TailTagShortcutsProvider: AppShortcutsProvider {
             shortTitle: "Open Spotting",
             systemImageName: "arrow.up.forward.app"
         )
-    }
-}
-
-struct TailTagIntentPhotoResult: Identifiable, Hashable {
-    let id: UUID
-    let photoData: Data
-    let registration: String
-    let airline: String
-    let location: String
-    let aircraftType: String?
-    let timestamp: Date
-
-    var spottingEntity: TailTagSpottingEntity {
-        TailTagSpottingEntity(
-            id: id,
-            registration: registration,
-            airline: airline,
-            location: location,
-            aircraftType: aircraftType,
-            notes: nil,
-            timestamp: timestamp,
-            thumbnailData: photoData
-        )
+        AppShortcut(intent: FindSpottingsIntent(), phrases: ["Find my spottings in \(.applicationName)"],
+                    shortTitle: "Find Spottings", systemImageName: "magnifyingglass")
+        AppShortcut(intent: CountAircraftIntent(), phrases: ["Count my aircraft in \(.applicationName)"],
+                    shortTitle: "Count Aircraft", systemImageName: "number")
+        AppShortcut(intent: RegistrationHistoryIntent(), phrases: ["Check a registration in \(.applicationName)"],
+                    shortTitle: "Registration History", systemImageName: "clock.arrow.circlepath")
+        AppShortcut(intent: LatestSpottingIntent(), phrases: ["Get my last spotting in \(.applicationName)"],
+                    shortTitle: "Last Spotting", systemImageName: "clock")
+        AppShortcut(intent: TopAirlineIntent(), phrases: ["Show my most spotted airline in \(.applicationName)"],
+                    shortTitle: "Top Airline", systemImageName: "chart.bar")
+        AppShortcut(intent: GetSpottingPhotoIntent(), phrases: ["Show my latest aircraft photo in \(.applicationName)"],
+                    shortTitle: "Latest Photo", systemImageName: "photo")
     }
 }
 
 struct TailTagPhotoSearchSnippet: View {
     let searchText: String
-    let results: [TailTagIntentPhotoResult]
+    let results: [SpottingEntry]
 
-    private var visibleResults: [TailTagIntentPhotoResult] {
+    private var visibleResults: [SpottingEntry] {
         Array(results.prefix(4))
     }
 
@@ -182,32 +177,26 @@ struct TailTagPhotoSearchSnippet: View {
             } else {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     ForEach(visibleResults) { result in
-                        TailTagPhotoSearchSnippetTile(result: result)
+                        Button(intent: OpenTailTagSpottingShortcutIntent(spotting: TailTagSpottingEntity(entry: result))) {
+                            TailTagPhotoSearchSnippetTile(result: result)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open \(result.registration) at \(result.location)")
                     }
                 }
 
-                HStack {
-                    if let firstResult = visibleResults.first {
-                        Button(
-                            "Open",
-                            systemImage: "arrow.up.forward.app",
-                            intent: OpenTailTagSpottingShortcutIntent(spotting: firstResult.spottingEntity)
-                        )
-                    }
-
-                    Button(
-                        "Show More",
-                        systemImage: "magnifyingglass",
-                        intent: TailTagPhotoSearchIntent(searchText: searchText)
-                    )
+                if results.count > visibleResults.count {
+                    Button("Show More in TailTag", systemImage: "magnifyingglass",
+                           intent: TailTagSystemSearchIntent(searchText: searchText))
+                        .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
             }
         }
         .padding()
     }
 
     private var resultSummary: String {
+        if results.count > visibleResults.count { return "Latest four matching spottings" }
         if results.count == 1 {
             return "1 matching spotting"
         }
@@ -217,11 +206,11 @@ struct TailTagPhotoSearchSnippet: View {
 }
 
 private struct TailTagPhotoSearchSnippetTile: View {
-    let result: TailTagIntentPhotoResult
+    let result: SpottingEntry
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            if let image = UIImage(data: result.photoData), !result.photoData.isEmpty {
+            if let image = UIImage(data: result.photo), !result.photo.isEmpty {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -254,120 +243,38 @@ private struct TailTagPhotoSearchSnippetTile: View {
     }
 }
 
-@MainActor
-private enum TailTagIntentPhotoSearch {
-    static func results(matching searchText: String) -> [TailTagIntentPhotoResult] {
-        let trimmedSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSearchText.isEmpty else { return [] }
-
-        let descriptor = FetchDescriptor<SpottingRecord>(
-            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
-        )
-
-        do {
-            let records = try ModelContainer.tailTag.mainContext.fetch(descriptor)
-            return records.compactMap { record in
-                guard matches(record: record, searchText: trimmedSearchText) else { return nil }
-                return TailTagIntentPhotoResult(
-                    id: record.id,
-                    photoData: record.photos.first ?? Data(),
-                    registration: record.registration,
-                    airline: record.airline,
-                    location: record.location,
-                    aircraftType: record.aircraftType,
-                    timestamp: record.timestamp
-                )
-            }
-        } catch {
-            return []
-        }
-    }
-
-    private static func matches(record: SpottingRecord, searchText: String) -> Bool {
-        record.registration.localizedCaseInsensitiveContains(searchText) ||
-        record.airline.localizedCaseInsensitiveContains(searchText) ||
-        record.location.localizedCaseInsensitiveContains(searchText) ||
-        record.aircraftType?.localizedCaseInsensitiveContains(searchText) == true
-    }
+nonisolated struct SpottingDraft: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    var registration: String? = nil
+    var location: String? = nil
+    var airline: String? = nil
+    var aircraftType: String? = nil
 }
 
+// All foreground intents run in the app target. Keep one pending request
+// across cold launch, onboarding and migration without persisting queries.
 @MainActor
 final class TailTagIntentRouter: ObservableObject {
-    @Published private(set) var searchText: String?
-    @Published private(set) var spottingIDToOpen: UUID?
-    @Published private(set) var shouldShowAddSpotting = false
-
-    private static let pendingSearchKey = "TailTagPendingPhotoSearchText"
-    private static let pendingSpottingOpenKey = "TailTagPendingSpottingOpenID"
-    private static let pendingAddSpottingKey = "TailTagPendingAddSpotting"
-    private var defaultsObserver: NSObjectProtocol?
-
-    init() {
-        consumePendingSearch()
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.consumePendingSearch()
-            }
-        }
+    enum Request: Equatable {
+        case search(String)
+        case open(UUID)
+        case add(SpottingDraft)
     }
 
-    deinit {
-        if let defaultsObserver {
-            NotificationCenter.default.removeObserver(defaultsObserver)
-        }
+    static let shared = TailTagIntentRouter()
+    @Published var request: Request?
+
+    static func requestPhotoSearch(for text: String) {
+        shared.request = .search(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    static func requestPhotoSearch(for searchText: String) async {
-        let trimmedSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSearchText.isEmpty else { return }
-
-        UserDefaults.standard.set(trimmedSearchText, forKey: pendingSearchKey)
-        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+    static func requestSpottingOpen(for identifier: String) {
+        guard let id = UUID(uuidString: identifier) else { return }
+        shared.request = .open(id)
     }
 
-    static func requestSpottingOpen(for spottingID: String) async {
-        guard UUID(uuidString: spottingID) != nil else { return }
-
-        UserDefaults.standard.set(spottingID, forKey: pendingSpottingOpenKey)
-        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
-    }
-
-    static func requestAddSpotting() async {
-        UserDefaults.standard.set(true, forKey: pendingAddSpottingKey)
-        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
-    }
-
-    func consumePendingSearch() {
-        if let pendingSearchText = UserDefaults.standard.string(forKey: Self.pendingSearchKey) {
-            UserDefaults.standard.removeObject(forKey: Self.pendingSearchKey)
-            searchText = pendingSearchText
-        }
-
-        if let pendingSpottingID = UserDefaults.standard.string(forKey: Self.pendingSpottingOpenKey),
-           let spottingID = UUID(uuidString: pendingSpottingID) {
-            UserDefaults.standard.removeObject(forKey: Self.pendingSpottingOpenKey)
-            spottingIDToOpen = spottingID
-        }
-
-        if UserDefaults.standard.bool(forKey: Self.pendingAddSpottingKey) {
-            UserDefaults.standard.removeObject(forKey: Self.pendingAddSpottingKey)
-            shouldShowAddSpotting = true
-        }
-    }
-
-    func clearSearchRequest() {
-        searchText = nil
-    }
-
-    func clearSpottingOpenRequest() {
-        spottingIDToOpen = nil
-    }
-
-    func clearAddSpottingRequest() {
-        shouldShowAddSpotting = false
-    }
+    static func requestAddSpotting(_ draft: SpottingDraft) { shared.request = .add(draft) }
 }
+
+@available(iOS 27.3, *)
+extension TailTagPhotoSearchIntent: ToolIntent {}

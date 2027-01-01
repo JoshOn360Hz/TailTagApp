@@ -1,95 +1,38 @@
 # TailTag
 
-TailTag is a native aircraft-spotting logbook for iOS and Android. Record aircraft sightings with photos, registration, airline, location, aircraft type, notes, and the date and time of the sighting.
-
-All spotting data is stored locally on the device. There is currently no backend or account system.
+TailTag is an aircraft-spotting logbook for iOS. Save photos and details of each sighting, look up a tail number to see where you’ve spotted it before, and explore your spotting history.
 
 ## Features
 
-- Add, edit, delete, and browse aircraft sightings
-- Capture or select one or more aircraft photos
-- Search and sort your spotting history
-- Extract aircraft registration text from photos with on-device OCR
-- Store optional aircraft details, location, and notes
-- Customize accent color and light/dark appearance
-- iOS Spotlight search and App Intents integration
+- **Log a sighting.** Choose up to 10 photos and record the registration, airline, location, aircraft type, notes and time. TailTag can suggest the registration and airline using on-device text recognition and fill in the date from photo metadata.
+- **Search your logbook.** Combine airlines, aircraft types, locations, notes and dates. Try `Emirates A380` or `Heathrow yesterday`. Registration searches work with or without hyphens.
+- **Find spottings in Spotlight.** Open a matching sighting directly from iOS search.
+- **Use Siri and Shortcuts.** Look up registration history, find your latest photo, count distinct aircraft, check your most spotted airline or open a prefilled spotting form. You review and save the entry yourself.
+- **Personalize the app.** Choose an accent color, appearance and app icon.
 
-## Repository layout
+## Storage and iCloud
 
-```text
-.
-├── Android/       # Android Studio / Gradle project
-├── iOS/           # Xcode project
-└── README.md
-```
+TailTag stores spottings and photos locally using SwiftData. No TailTag account is required. Optional iCloud sync uses CloudKit to keep the library up to date across devices signed in to the same Apple Account.
 
-The two apps share the same product and user-facing concepts, but are implemented independently with each platform's native UI and storage APIs.
+Enable sync during onboarding or under **Settings → iCloud Sync**. If you change the setting after opening your library, close TailTag completely and reopen it. The same local library is used with sync on or off.
 
-## iOS
+The banner below the header shows migration and sync activity. Settings shows the last successful import and export since launch. Changes can take time to appear on another device.
 
-### Technology
+See the [library upgrade guide](iOS/LibraryUpgrade.md) for details on migration, recovery and testing upgrades from older releases.
 
-- Swift and SwiftUI
-- Core Data for local spotting data and photos
-- PhotosUI for photo selection
-- App Intents and Spotlight indexing
-- Deployment target: iOS 18.0 or later
+## Build and run
 
-### Requirements
+The app targets **iOS 18 or later**. Use a Mac with Xcode 27.3 or later to build the project. Siri AI tools require iOS 27.3 or later on a supported device.
 
-- macOS
-- Xcode with support for the project's Swift and iOS SDK versions
-- An iOS 18 or later simulator, or a physical iPhone running iOS 18 or later
+1. Open [TailTag.xcodeproj](iOS/TailTag.xcodeproj) in Xcode.
+2. Select the **TailTag** scheme and an iPhone simulator or connected iPhone.
+3. For a physical device, select your development team under **Signing & Capabilities**.
+4. Press **⌘R** to run.
 
-### Open and run
+The project uses the bundle ID `com.Josh.TailTag` and CloudKit container `iCloud.com.Josh.TailTag`. If you use your own identifiers, update the signing configuration, [entitlements](iOS/TailTag/TailTag.entitlements) and [CloudKit container ID](iOS/TailTag/Models/PersistenceController.swift) together.
 
-1. Open `iOS/TailTag.xcodeproj` in Xcode.
-2. Select the `TailTag` target and an iOS simulator or connected device.
-3. If Xcode asks for a signing team, open the target's **Signing & Capabilities** settings and select your Apple Developer team.
-4. Press **Run**.
+## Tests
 
-The iOS app's bundle identifier is currently `com.Josh.TailTag`. Change it if you need to install a separate app with your own identifier.
+Select the **TailTag** scheme and press **⌘U** in Xcode to run the [library and search tests](iOS/TailTagLibraryTests). They cover migration, photo preservation, search filters, statistics, Spotlight updates and shortcut routing.
 
-## Android
-
-### Technology
-
-- Kotlin
-- Jetpack Compose and Material 3
-- AndroidX Navigation and Lifecycle
-- Google ML Kit text recognition
-- Local storage with SharedPreferences and app-private photo files
-- Minimum Android version: API 26
-- Compile and target SDK: API 37
-
-### Requirements
-
-- Android Studio with support for the Android Gradle Plugin used by this project
-- JDK 17 or later
-- Android SDK Platform 37, or allow Android Studio/Gradle to install it
-- An Android API 26 or later emulator, or a connected Android device
-
-### Open and run
-
-1. Open the `Android/` directory in Android Studio.
-2. Let Gradle sync and install any requested SDK components.
-3. Select the `app` configuration and an emulator or connected device.
-4. Press **Run**.
-
-From a terminal, the main build and test commands are:
-
-```bash
-cd Android
-./gradlew assembleDebug
-./gradlew test
-```
-
-For instrumented tests on a running emulator or connected device:
-
-```bash
-./gradlew connectedAndroidTest
-```
-
-On Windows, use `gradlew.bat` instead of `./gradlew`.
-
-`Android/local.properties` is generated for each developer's machine and must not be committed. Build outputs, APKs, signing files, IDE metadata, and other machine-specific files are excluded by the repository `.gitignore`.
+For release testing, use the [device checklist](iOS/LibraryUpgrade.md#before-distributing-a-build) to verify upgrades and iCloud sync across two devices. Check [Siri and Spotlight](iOS/LibraryUpgrade.md#search-siri-and-shortcuts) on a supported device as well.

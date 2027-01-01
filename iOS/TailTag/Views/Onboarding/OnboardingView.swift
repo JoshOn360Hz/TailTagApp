@@ -4,7 +4,15 @@ struct OnboardingView: View {
     @EnvironmentObject var appSettings: AppSettings
     @State private var currentPage = 0
     @State private var selectedIcon: String? = nil
-    var onFinish: () -> Void
+    @State private var syncEnabled: Bool
+    let requiresRestart: Bool
+    let onFinish: (Bool) -> Void
+
+    init(syncEnabled: Bool, requiresRestart: Bool, onFinish: @escaping (Bool) -> Void) {
+        _syncEnabled = State(initialValue: syncEnabled)
+        self.requiresRestart = requiresRestart
+        self.onFinish = onFinish
+    }
     
     private var accentColor: Color {
         appSettings.accentColor
@@ -43,9 +51,11 @@ struct OnboardingView: View {
                 appIconView
                     .tag(2)
                 
-                // Page 4 - Getting Started
-                gettingStartedView
+                syncView
                     .tag(3)
+
+                gettingStartedView
+                    .tag(4)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
@@ -257,6 +267,68 @@ struct OnboardingView: View {
         .padding()
     }
     
+    private var syncView: some View {
+        VStack(spacing: 20) {
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "icloud.fill")
+                        .font(.system(size: 74))
+                        .foregroundStyle(accentColor.gradient)
+                        .frame(width: 120, height: 120)
+                        .background(accentColor.opacity(0.1), in: Circle())
+                        .accessibilityHidden(true)
+
+                    VStack(spacing: 12) {
+                        Text("Sync with iCloud")
+                            .font(.largeTitle.bold())
+                        Text("See your spottings, photos and notes on devices signed in to the same Apple Account.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.center)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("iCloud Sync", isOn: $syncEnabled)
+                            .font(.headline)
+                            .tint(accentColor)
+                            .accessibilityIdentifier("onboarding.sync")
+                        Divider()
+                        Text(syncEnabled
+                             ? "TailTag saves on this device first. Changes sync when iCloud is available."
+                             : "Your logbook stays on this device. You can turn on sync later in Settings.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if requiresRestart && syncEnabled != appSettings.iCloudSyncEnabled {
+                            Text("Restart TailTag after onboarding to apply this change.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(20)
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 500)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.center, for: .alignment)
+
+            Button {
+                withAnimation { currentPage = 4 }
+            } label: {
+                Text("Continue")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(accentColor, in: RoundedRectangle(cornerRadius: 16))
+                    .shadow(color: accentColor.opacity(0.3), radius: 8, y: 4)
+            }
+            .padding([.horizontal, .bottom])
+        }
+        .padding()
+    }
+
     private var gettingStartedView: some View {
         VStack {
             Spacer()
@@ -307,7 +379,7 @@ struct OnboardingView: View {
             Spacer()
             
             Button {
-                onFinish()
+                onFinish(syncEnabled)
             } label: {
                 Text("Start Spotting")
                     .font(.headline)
@@ -398,7 +470,7 @@ struct OnboardingStepView: View {
 }
 
 #Preview {
-    OnboardingView {
+    OnboardingView(syncEnabled: false, requiresRestart: false) { _ in
         print("Onboarding finished")
     }
     .environmentObject(AppSettings())

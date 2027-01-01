@@ -1,66 +1,68 @@
-import SwiftData
 import Foundation
+import SwiftData
 
 @Model
-final class SpottingRecord {
+nonisolated final class SpottingRecord {
+    #Index<SpottingRecord>([\.id])
+
     var id: UUID = UUID()
     var registration: String = ""
     var airline: String = ""
     var location: String = ""
-    var aircraftType: String? = nil
-    var notes: String? = nil
+    var aircraftType: String?
+    var notes: String?
     var timestamp: Date = Date()
 
-    @Relationship(deleteRule: .cascade)
-    var photoRecords: [PhotoRecord] = []
+    @Relationship(deleteRule: .cascade, inverse: \PhotoRecord.spotting)
+    var photoRecords: [PhotoRecord]?
 
-    init(
-        id: UUID = UUID(),
-        registration: String = "",
-        airline: String = "",
-        location: String = "",
-        aircraftType: String? = nil,
-        notes: String? = nil,
-        timestamp: Date = Date()
-    ) {
-        self.id = id
-        self.registration = registration
-        self.airline = airline
-        self.location = location
-        self.aircraftType = aircraftType
-        self.notes = notes
-        self.timestamp = timestamp
+    init(_ entry: SpottingEntry) {
+        id = entry.id
+        applyMetadata(entry)
     }
 
-    var photos: [Data] {
-        photoRecords.sorted { $0.index < $1.index }.compactMap {
-            $0.data.isEmpty ? nil : $0.data
+    func applyMetadata(_ entry: SpottingEntry) {
+        registration = entry.registration
+        airline = entry.airline
+        location = entry.location
+        aircraftType = entry.aircraftType
+        notes = entry.notes
+        timestamp = entry.timestamp
+    }
+
+    var summary: SpottingEntry {
+        SpottingEntry(id: id, photos: [], registration: registration, airline: airline,
+                      location: location, aircraftType: aircraftType, notes: notes, timestamp: timestamp)
+    }
+
+    var attachments: [PhotoRecord] {
+        (photoRecords ?? []).sorted { $0.index < $1.index }
+    }
+
+    var fullEntry: SpottingEntry {
+        var entry = summary
+        entry.photos = attachments.map(\.data).filter { !$0.isEmpty }
+        return entry
+    }
+
+    static func insert(_ entry: SpottingEntry, into context: ModelContext) {
+        let record = SpottingRecord(entry)
+        context.insert(record)
+        for (index, bytes) in entry.photos.enumerated() where !bytes.isEmpty {
+            context.insert(PhotoRecord(bytes, index: index, owner: record))
         }
-    }
-
-    var asEntry: SpottingEntry {
-        let p = photos
-        return SpottingEntry(
-            id: id,
-            photos: p.isEmpty ? [Data()] : p,
-            registration: registration,
-            airline: airline,
-            location: location,
-            aircraftType: aircraftType,
-            notes: notes,
-            timestamp: timestamp
-        )
     }
 }
 
 @Model
-final class PhotoRecord {
+nonisolated final class PhotoRecord {
     @Attribute(.externalStorage) var data: Data = Data()
     var index: Int = 0
-    var spotting: SpottingRecord? = nil
+    var spotting: SpottingRecord?
 
-    init(data: Data = Data(), index: Int = 0) {
+    init(_ data: Data, index: Int, owner: SpottingRecord) {
         self.data = data
         self.index = index
+        self.spotting = owner
     }
 }

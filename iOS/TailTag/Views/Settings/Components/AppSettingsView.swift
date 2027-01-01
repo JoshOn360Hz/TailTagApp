@@ -3,10 +3,25 @@ import SwiftUI
 struct AppSettingsView: View {
     @EnvironmentObject var appSettings: AppSettings
     @EnvironmentObject var spottingStore: SpottingStore
+    @State private var confirmRecovery = false
     @State private var showResetConfirmation = false
     
+    @State private var errorMessage: String?
+
     var body: some View {
         Section("App") {
+            if spottingStore.canRecover {
+                Button("Recover Missing Spottings", systemImage: "clock.arrow.circlepath") {
+                    confirmRecovery = true
+                }
+                .disabled(spottingStore.recovering)
+                .alert("Check older libraries?", isPresented: $confirmRecovery) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Recover") { Task { await spottingStore.recoverMissing() } }
+                } message: {
+                    Text("Add missing records from earlier versions of TailTag. This may bring back intentionally deleted spottings. Existing entries won’t be replaced.")
+                }
+            }
             Link(destination: URL(string: "mailto:joshcumulus@proton.me?subject=TailTag%20App%20Support")!) {
                 HStack {
                     Image(systemName: "envelope")
@@ -49,18 +64,22 @@ struct AppSettingsView: View {
                     resetAppSettings()
                 }
             } message: {
-                Text("This will reset all app settings to their defaults and clear all spotting data. This action cannot be undone.")
+                Text("This clears the current library, including synced spottings if iCloud is enabled, and resets settings. Older on-device recovery files will remain.")
             }
         }
+        .libraryAlert($errorMessage)
     }
     
     private func resetAppSettings() {
+        do { try spottingStore.clearAllEntries() }
+        catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         appSettings.accentColor = .blue
         appSettings.colorScheme = nil
         appSettings.currentAppIcon = nil
         appSettings.hasCompletedOnboarding = false
-        
-        spottingStore.clearAllEntries()
     }
 }
 

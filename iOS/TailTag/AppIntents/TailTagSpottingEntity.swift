@@ -10,13 +10,21 @@ struct TailTagSpottingEntity: IndexedEntity, Hashable {
     static var defaultQuery = TailTagSpottingEntityQuery()
 
     let id: String
-    let registration: String
-    let airline: String
-    let location: String
-    let aircraftType: String?
+    @Property(title: "Registration")
+    var registration: String
+    @Property(title: "Airline")
+    var airline: String
+    @Property(title: "Location")
+    var location: String
+    @Property(title: "Aircraft Type")
+    var aircraftType: String?
+    @Property(title: "Date Spotted")
+    var timestamp: Date
     let notes: String?
-    let timestamp: Date
     let thumbnailData: Data?
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
@@ -31,7 +39,8 @@ struct TailTagSpottingEntity: IndexedEntity, Hashable {
         attributes.title = registration
         attributes.displayName = "\(registration) - \(airline)"
         attributes.namedLocation = location
-        attributes.timestamp = timestamp
+        // The iOS 27.3 entity translator rejects the Date in the timestamp field.
+        attributes.contentCreationDate = timestamp
         attributes.thumbnailData = thumbnailData
         attributes.containerDisplayName = "TailTag"
         attributes.rankingHint = 80
@@ -58,7 +67,7 @@ struct TailTagSpottingEntity: IndexedEntity, Hashable {
     }
 
     var searchableTerms: [String] {
-        [registration, airline, location, aircraftType, notes, DateFormatter.searchFilter.string(from: timestamp)]
+        [registration, SpottingSearch.normalized(registration), airline, location, aircraftType, notes, DateFormatter.searchFilter.string(from: timestamp)]
             .compactMap { $0 }
             .flatMap { value in
                 value
@@ -68,37 +77,15 @@ struct TailTagSpottingEntity: IndexedEntity, Hashable {
             }
     }
 
-    init(
-        id: UUID,
-        registration: String,
-        airline: String,
-        location: String,
-        aircraftType: String?,
-        notes: String?,
-        timestamp: Date,
-        thumbnailData: Data?
-    ) {
-        self.id = id.uuidString
-        self.registration = registration
-        self.airline = airline
-        self.location = location
-        self.aircraftType = aircraftType
-        self.notes = notes
-        self.timestamp = timestamp
-        self.thumbnailData = thumbnailData
-    }
-
-    init(entry: SpottingEntry) {
-        self.init(
-            id: entry.id,
-            registration: entry.registration,
-            airline: entry.airline,
-            location: entry.location,
-            aircraftType: entry.aircraftType,
-            notes: entry.notes,
-            timestamp: entry.timestamp,
-            thumbnailData: entry.photos.first
-        )
+    init(entry: SpottingEntry, thumbnail: Data? = nil) {
+        id = entry.id.uuidString
+        notes = entry.notes
+        thumbnailData = thumbnail
+        registration = entry.registration
+        airline = entry.airline
+        location = entry.location
+        aircraftType = entry.aircraftType
+        timestamp = entry.timestamp
     }
 }
 
@@ -119,65 +106,43 @@ struct TailTagPhotoAssetEntity: AppEntity, Hashable {
     }
 }
 
-struct TailTagSpottingEntityQuery: EntityStringQuery, IndexedEntityQuery {
-    func entities(for identifiers: [TailTagSpottingEntity.ID]) async throws -> [TailTagSpottingEntity] {
-        await MainActor.run {
-            identifiers.compactMap { identifier in
-                guard let id = UUID(uuidString: identifier) else { return nil }
-                return TailTagSpottingEntityStore.entity(for: id)
-            }
-        }
+struct TailTagSpottingEntityQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [TailTagSpottingEntity] {
+        let ids = identifiers.compactMap(UUID.init(uuidString:))
+        return try await SpottingReader.current().entries(ids: ids).map { TailTagSpottingEntity(entry: $0) }
     }
 
     func entities(matching string: String) async throws -> [TailTagSpottingEntity] {
-        await MainActor.run {
-            TailTagSpottingEntityStore.entities(matching: string)
-        }
+        try await SpottingReader.current().entries(SpottingSearch(string)).map { TailTagSpottingEntity(entry: $0) }
     }
 
     func suggestedEntities() async throws -> [TailTagSpottingEntity] {
-        await MainActor.run {
-            Array(TailTagSpottingEntityStore.allEntities().prefix(8))
-        }
-    }
-
-    @available(iOS 27.0, *)
-    func reindexEntities(for identifiers: [TailTagSpottingEntity.ID], indexDescription: CSSearchableIndexDescription) async throws {
-        let entities = try await entities(for: identifiers)
-        try await TailTagSpotlightIndexer.index(entities)
-    }
-
-    @available(iOS 27.0, *)
-    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
-        try await TailTagSpotlightIndexer.indexAllSpottingEntries()
+        try await SpottingReader.current().entries(limit: 8).map { TailTagSpottingEntity(entry: $0) }
     }
 }
 
 struct TailTagPhotoAssetEntityQuery: EntityQuery {
-    func entities(for identifiers: [TailTagPhotoAssetEntity.ID]) async throws -> [TailTagPhotoAssetEntity] {
-        await MainActor.run {
-            identifiers.compactMap { identifier in
-                let parts = identifier.split(separator: ":")
-                guard parts.count == 2,
-                      let spottingID = UUID(uuidString: String(parts[0])),
-                      let photoIndex = Int(parts[1]),
-                      let spotting = TailTagSpottingEntityStore.entity(for: spottingID) else {
-                    return nil
-                }
-                return TailTagPhotoAssetEntity(id: identifier, spotting: spotting, photoIndex: photoIndex)
-            }
+    func entities(for identifiers: [String]) async throws -> [TailTagPhotoAssetEntity] {
+        let reader = try await SpottingReader.current()
+        var assets = [TailTagPhotoAssetEntity]()
+        for identifier in identifiers {
+            let parts = identifier.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2, let id = UUID(uuidString: String(parts[0])),
+                  let index = Int(parts[1]), index >= 0,
+                  let entry = try await reader.withPhotos(SpottingSearch(), id: id, index: index).first else { continue }
+            assets.append(TailTagPhotoAssetEntity(id: identifier, spotting: TailTagSpottingEntity(entry: entry), photoIndex: index))
         }
+        return assets
     }
 }
 
-@available(iOS 27.0, *)
-@AppIntent(schema: .system.open)
 struct OpenTailTagSpottingIntent: OpenIntent {
     static var title: LocalizedStringResource { "Open TailTag Spotting" }
     static var openAppWhenRun: Bool { true }
+    @available(iOS 26.0, *)
     static var supportedModes: IntentModes { [.foreground(.immediate)] }
 
-    var target: TailTagSpottingEntity
+    @Parameter(title: "Spotting") var target: TailTagSpottingEntity
 
     func perform() async throws -> some IntentResult {
         await TailTagIntentRouter.requestSpottingOpen(for: target.id)
@@ -218,136 +183,24 @@ struct AddTailTagSpottingIntent: AppIntent {
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { [.foreground(.immediate)] }
 
+    @Parameter(title: "Registration", description: "Aircraft registration, for example G-XWBA.")
+    var registration: String?
+    @Parameter(title: "Location", description: "Where the aircraft was seen.")
+    var location: String?
+    @Parameter(title: "Airline", description: "Operating airline, if known.")
+    var airline: String?
+    @Parameter(title: "Aircraft Type", description: "Aircraft model, if known.")
+    var aircraftType: String?
+
     func perform() async throws -> some IntentResult {
-        await TailTagIntentRouter.requestAddSpotting()
+        await TailTagIntentRouter.requestAddSpotting(SpottingDraft(registration: registration, location: location,
+                                                                  airline: airline, aircraftType: aircraftType))
         return .result()
     }
 }
 
-@MainActor
-enum TailTagSpottingEntityStore {
-    static func allEntries() -> [SpottingEntry] {
-        let descriptor = FetchDescriptor<SpottingRecord>(
-            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
-        )
-        do {
-            return try ModelContainer.tailTag.mainContext.fetch(descriptor).compactMap { record in
-                let photos = record.photos
-                guard !photos.isEmpty else { return nil }
-                return record.asEntry
-            }
-        } catch {
-            return []
-        }
-    }
+@available(iOS 27.3, *)
+extension AddTailTagSpottingIntent: ToolIntent {}
 
-    static func allEntities() -> [TailTagSpottingEntity] {
-        allEntries().map(TailTagSpottingEntity.init(entry:))
-    }
-
-    static func entity(for id: UUID) -> TailTagSpottingEntity? {
-        entry(for: id).map(TailTagSpottingEntity.init(entry:))
-    }
-
-    static func entry(for id: UUID) -> SpottingEntry? {
-        let descriptor = FetchDescriptor<SpottingRecord>(
-            predicate: #Predicate { $0.id == id }
-        )
-        do {
-            guard let record = try ModelContainer.tailTag.mainContext.fetch(descriptor).first else { return nil }
-            let photos = record.photos
-            guard !photos.isEmpty else { return nil }
-            return record.asEntry
-        } catch {
-            return nil
-        }
-    }
-
-    static func entities(matching searchText: String) -> [TailTagSpottingEntity] {
-        let trimmedSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSearchText.isEmpty else { return allEntities() }
-
-        return allEntries()
-            .filter { entry in
-                entry.registration.localizedCaseInsensitiveContains(trimmedSearchText) ||
-                entry.airline.localizedCaseInsensitiveContains(trimmedSearchText) ||
-                entry.location.localizedCaseInsensitiveContains(trimmedSearchText) ||
-                entry.aircraftType?.localizedCaseInsensitiveContains(trimmedSearchText) == true ||
-                entry.notes?.localizedCaseInsensitiveContains(trimmedSearchText) == true ||
-                DateFormatter.searchFilter.string(from: entry.timestamp).localizedCaseInsensitiveContains(trimmedSearchText)
-            }
-            .map(TailTagSpottingEntity.init(entry:))
-    }
-
-    static func suggestedSearchTerms(limit: Int = 12) -> [String] {
-        var seenTerms = Set<String>()
-        var suggestions: [String] = []
-
-        for entry in allEntries() {
-            let candidateTerms = [
-                entry.registration,
-                entry.location,
-                entry.airline,
-                entry.aircraftType
-            ].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-            for term in candidateTerms where !term.isEmpty {
-                let normalizedTerm = term.lowercased()
-                guard !seenTerms.contains(normalizedTerm) else { continue }
-                seenTerms.insert(normalizedTerm)
-                suggestions.append(term)
-                if suggestions.count == limit { return suggestions }
-            }
-        }
-
-        return suggestions
-    }
-}
-
-enum TailTagSpotlightIndexer {
-    static let domainIdentifier = "com.Josh.TailTag.spotting"
-
-    static func indexAllSpottingEntries() async throws {
-        let entities = await MainActor.run {
-            TailTagSpottingEntityStore.allEntities()
-        }
-        try await index(entities)
-    }
-
-    static func index(_ entry: SpottingEntry) async {
-        do {
-            try await index([TailTagSpottingEntity(entry: entry)])
-        } catch {
-            print("Spotlight indexing failed: \(error.localizedDescription)")
-        }
-    }
-
-    static func index(_ entities: [TailTagSpottingEntity]) async throws {
-        let items = entities.map { entity in
-            let attributes = entity.attributeSet
-            attributes.associateAppEntity(entity, priority: 10)
-            return CSSearchableItem(
-                uniqueIdentifier: entity.id,
-                domainIdentifier: domainIdentifier,
-                attributeSet: attributes
-            )
-        }
-        try await CSSearchableIndex.default().indexSearchableItems(items)
-    }
-
-    static func deleteSpotting(with id: UUID) async {
-        do {
-            try await CSSearchableIndex.default().deleteSearchableItems(withIdentifiers: [id.uuidString])
-        } catch {
-            print("Spotlight deletion failed: \(error.localizedDescription)")
-        }
-    }
-
-    static func deleteAllSpottingEntries() async {
-        do {
-            try await CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domainIdentifier])
-        } catch {
-            print("Spotlight deletion failed: \(error.localizedDescription)")
-        }
-    }
-}
+@available(iOS 27.3, *)
+extension OpenTailTagSpottingIntent: ToolIntent {}

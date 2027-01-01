@@ -5,11 +5,11 @@ struct RecentView: View {
     @EnvironmentObject var appSettings: AppSettings
     @State private var showingAddView = false
     @State private var selectedSortOption: SortOption = .dateNewest
-    // ...existing code...
     
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
+                LibraryHeader(title: "TailTag")
                 if spottingStore.entries.isEmpty {
                     EmptyStateView()
                 } else {
@@ -39,8 +39,7 @@ struct RecentView: View {
                     }
                 }
             }
-            .navigationTitle("TailTag")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {

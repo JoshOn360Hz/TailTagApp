@@ -10,19 +10,23 @@ import SwiftUI
 
 struct SpottingDetailView: View {
     let entry: SpottingEntry
+    @State private var loaded: SpottingEntry?
+    private var current: SpottingEntry { loaded ?? entry }
     @EnvironmentObject var appSettings: AppSettings
     @EnvironmentObject var spottingStore: SpottingStore
     @Environment(\.dismiss) private var dismiss
-    @State private var showingEditView = false
+    @State private var editing: SpottingEntry?
     @State private var showingDeleteAlert = false
     
+    @State private var errorMessage: String?
+
     var body: some View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 0) {
                     // Photo Gallery with TabView
                     TabView {
-                        ForEach(Array(entry.photos.enumerated()), id: \.offset) { index, photoData in
+                        ForEach(Array((current.photos.isEmpty ? [Data()] : current.photos).enumerated()), id: \.offset) { index, photoData in
                             if let uiImage = UIImage(data: photoData), !photoData.isEmpty {
                                 Image(uiImage: uiImage)
                                     .resizable()
@@ -57,7 +61,7 @@ struct SpottingDetailView: View {
                         DetailRowView(
                             icon: "airplane",
                             title: "Registration",
-                            value: entry.registration,
+                            value: current.registration,
                             iconColor: appSettings.accentColor
                         )
                         
@@ -68,7 +72,7 @@ struct SpottingDetailView: View {
                         DetailRowView(
                             icon: "building.2",
                             title: "Airline",
-                            value: entry.airline,
+                            value: current.airline,
                             iconColor: appSettings.accentColor
                         )
                         
@@ -79,11 +83,11 @@ struct SpottingDetailView: View {
                         DetailRowView(
                             icon: "location",
                             title: "Location",
-                            value: entry.location,
+                            value: current.location,
                             iconColor: appSettings.accentColor
                         )
                         
-                        if let aircraftType = entry.aircraftType, !aircraftType.isEmpty {
+                        if let aircraftType = current.aircraftType, !aircraftType.isEmpty {
                             Divider()
                                 .padding(.leading, 60)
                             
@@ -102,11 +106,11 @@ struct SpottingDetailView: View {
                         DetailRowView(
                             icon: "calendar",
                             title: "Spotted",
-                            value: DateFormatter.spottingDetail.string(from: entry.timestamp),
+                            value: DateFormatter.spottingDetail.string(from: current.timestamp),
                             iconColor: appSettings.accentColor
                         )
                         
-                        if let notes = entry.notes, !notes.isEmpty {
+                        if let notes = current.notes, !notes.isEmpty {
                             Divider()
                                 .padding(.leading, 60)
                             
@@ -140,11 +144,11 @@ struct SpottingDetailView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button {
-                            showingEditView = true
+                            editing = loaded
                         } label: {
                             Label("Edit", systemImage: "pencil")
                         }
-                        
+
                         Button(role: .destructive) {
                             showingDeleteAlert = true
                         } label: {
@@ -153,23 +157,35 @@ struct SpottingDetailView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
+                    .disabled(!spottingStore.ready || loaded == nil)
                 }
             }
         }
-        .sheet(isPresented: $showingEditView) {
-            EditSpottingView(spotting: entry)
+        .libraryAlert($errorMessage)
+        .task(id: spottingStore.revision) {
+            do {
+                let full = try await spottingStore.detail(for: entry.id)
+                if !Task.isCancelled { loaded = full }
+            } catch LibraryError.missingRecord {
+                dismiss()
+            } catch { errorMessage = error.localizedDescription }
+        }
+        .sheet(item: $editing) { original in
+            EditSpottingView(spotting: original)
         }
         .alert("Delete Spotting", isPresented: $showingDeleteAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
-                spottingStore.deleteSpotting(entry)
-                dismiss()
+                do {
+                    try spottingStore.deleteSpotting(current)
+                    dismiss()
+                } catch { errorMessage = error.localizedDescription }
             }
         } message: {
             Text("This will permanently delete this spotting. This action cannot be undone.")
         }
         .userActivity("com.Josh.TailTag.viewingSpotting", element: TailTagSpottingEntity(entry: entry)) { spottingEntity, activity in
-            activity.title = "Viewing \(entry.registration)"
+            activity.title = "Viewing \(current.registration)"
             if #available(iOS 18.2, *) {
                 activity.appEntityIdentifier = EntityIdentifier(for: spottingEntity)
             }

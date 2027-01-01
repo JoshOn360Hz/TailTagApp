@@ -10,6 +10,9 @@ import SwiftUI
 struct SpottingCardView: View {
     let entry: SpottingEntry
     @EnvironmentObject var appSettings: AppSettings
+    @EnvironmentObject private var store: SpottingStore
+    @State private var thumbnail: UIImage?
+    @State private var count = 0
     @State private var showingDetail = false
     
     var body: some View {
@@ -18,8 +21,7 @@ struct SpottingCardView: View {
         } label: {
             ZStack {
                 // Background Image (First Photo)
-                if let firstPhoto = entry.photos.first,
-                   let uiImage = UIImage(data: firstPhoto), !firstPhoto.isEmpty {
+                if let uiImage = thumbnail {
                     Image(uiImage: uiImage)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -47,11 +49,11 @@ struct SpottingCardView: View {
                         
                         HStack(spacing: 8) {
                             // Photo count badge
-                            if entry.photos.count > 1 {
+                            if count > 1 {
                                 HStack(spacing: 4) {
                                     Image(systemName: "photo.stack.fill")
                                         .font(.subheadline)
-                                    Text("\(entry.photos.count)")
+                                    Text("\(count)")
                                         .font(.subheadline)
                                         .fontWeight(.bold)
                                 }
@@ -116,6 +118,12 @@ struct SpottingCardView: View {
             .padding(.horizontal, 16)
         }
         .buttonStyle(PlainButtonStyle())
+        .task(id: store.revision) {
+            let preview = await store.preview(for: entry.id)
+            guard !Task.isCancelled else { return }
+            (thumbnail, count) = preview
+        }
+        .onDisappear { thumbnail = nil }
         .sheet(isPresented: $showingDetail) {
             SpottingDetailView(entry: entry)
         }

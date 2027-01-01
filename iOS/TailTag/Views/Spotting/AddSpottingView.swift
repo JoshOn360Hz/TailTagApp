@@ -20,12 +20,21 @@ struct AddSpottingView: View {
     @State private var isAirlineFromPhoto = false
     @State private var isProcessingImage = false
     
+    init(draft: SpottingDraft = SpottingDraft()) {
+        _registration = State(initialValue: draft.registration?.uppercased() ?? "")
+        _location = State(initialValue: draft.location ?? "")
+        _airline = State(initialValue: draft.airline ?? "")
+        _aircraftType = State(initialValue: draft.aircraftType ?? "")
+    }
+
     private let textDetector = AircraftTextDetector()
     
     private var canSave: Bool {
         !photosData.isEmpty && !registration.isEmpty && !airline.isEmpty && !location.isEmpty
     }
     
+    @State private var errorMessage: String?
+
     var body: some View {
         NavigationView {
             Form {
@@ -209,6 +218,7 @@ struct AddSpottingView: View {
                 }
             }
         }
+        .libraryAlert($errorMessage)
     }
     
     private func saveSpotting() {
@@ -227,10 +237,10 @@ struct AddSpottingView: View {
             timestamp: timestamp
         )
         
-        Task { @MainActor in
-            spottingStore.addEntry(entry)
+        do {
+            try spottingStore.addEntry(entry)
             dismiss()
-        }
+        } catch { errorMessage = error.localizedDescription }
     }
     
     private func detectAircraftInfoFromImage(_ image: UIImage) async {
