@@ -1,225 +1,263 @@
 import Combine
 import CoreData
 import Foundation
+import ImageIO
 import SwiftData
 import SwiftUI
 
-@MainActor
-class SpottingStore: ObservableObject {
-    @Published var entries: [SpottingEntry] = []
-    @Published var lastCloudKitSync: Date? = nil
+struct SyncActivity {
+    var lastImport: Date?
+    var lastExport: Date?
+    // CloudKit can have several imports or exports in flight at once.
+    private var running: [UUID: NSPersistentCloudKitContainer.EventType] = [:]
+    var busy: Set<NSPersistentCloudKitContainer.EventType> { Set(running.values) }
+    private(set) var errors = [NSPersistentCloudKitContainer.EventType: String]()
 
+    mutating func update(_ type: NSPersistentCloudKitContainer.EventType, id: UUID, end: Date?,
+                         succeeded: Bool, error: String?) {
+        guard let end else { running[id] = type; return }
+        running[id] = nil
+        guard succeeded else {
+            errors[type] = error ?? "iCloud could not finish syncing."
+            return
+        }
+        errors[type] = nil
+        if type == .import { lastImport = end }
+        if type == .export { lastExport = end }
+    }
+}
+
+@MainActor
+final class SpottingStore: ObservableObject {
+    @Published private(set) var entries: [SpottingEntry] = []
+    @Published private(set) var library: Library?
+    @Published private(set) var ready = false
+    @Published private(set) var migrationProgress: SpottingMigrator.Progress?
+    @Published private(set) var startupError: String?
+    @Published private(set) var sync = SyncActivity()
+    @Published private(set) var revision = 0
+    @Published private(set) var canRecover = false
+    @Published private(set) var recovering = false
+    @Published var message: String?
+
+    private var starting = false
     private var loadTask: Task<Void, Never>?
     private var needsReload = false
-
-    private var modelContext: ModelContext {
-        ModelContainer.tailTag.mainContext
-    }
+    private var observers: [NSObjectProtocol] = []
 
     init() {
-        loadEntries()
-
-        // Refresh when CloudKit delivers remote store changes (low-level)
-        NotificationCenter.default.addObserver(
-            forName: .NSPersistentStoreRemoteChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.loadEntries()
-            }
-        }
-
-        // Observe SwiftData/NSPersistentCloudKitContainer sync events for status + refresh
-        NotificationCenter.default.addObserver(
-            forName: NSPersistentCloudKitContainer.eventChangedNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: .NSPersistentStoreRemoteChange, object: nil, queue: nil) { [weak self] _ in
+            Task { @MainActor in self?.loadEntries() }
+        })
+        observers.append(center.addObserver(forName: NSPersistentCloudKitContainer.eventChangedNotification,
+                                            object: nil, queue: nil) { [weak self] notification in
             guard let event = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
                     as? NSPersistentCloudKitContainer.Event else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if event.type == .import && event.endDate != nil {
-                    self.lastCloudKitSync = event.endDate
-                    self.loadEntries()
-                }
+            Task { @MainActor in
+                self?.sync.update(event.type, id: event.identifier, end: event.endDate, succeeded: event.succeeded,
+                                  error: event.error?.localizedDescription)
+                if event.type == .import && event.succeeded { self?.loadEntries() }
             }
+        })
+    }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func start() async {
+        guard !starting, !ready else { return }
+        starting = true
+        defer { starting = false }
+        startupError = nil
+        do {
+            let opened = try await LibrarySession.library()
+            library = opened
+            let report = try await migrate(opened, recover: false)
+            canRecover = report.hasLegacyArchive
+            entries = try await Self.summaries(opened.container)
+            var notices: [String] = []
+            if opened.fallbackReason != nil {
+                notices.append("iCloud didn’t start. Your library is available on this device. Check Settings for details.")
+            }
+            if !UserDefaults.standard.bool(forKey: "ExplainedLibraryUpgrade") {
+                if report.missingLegacyCount > 0 {
+                    notices.append("An earlier library contains \(report.missingLegacyCount) spottings missing from this one. These may include deletions. Choose Recover Missing Spottings in Settings to restore them.")
+                } else if report.missingLegacyCount < 0 {
+                    notices.append("TailTag couldn’t check an older archive. You can retry recovery in Settings.")
+                }
+                if report.retainedVariants > 0 {
+                    notices.append("Some older spottings differed from saved copies. TailTag kept the current entries and preserved the older library on this device.")
+                }
+                if report.incompletePhotos > 0 {
+                    notices.append("Some photo files were empty in the earlier library. TailTag preserved the spottings and all available photos.")
+                }
+                UserDefaults.standard.set(true, forKey: "ExplainedLibraryUpgrade")
+            }
+            if !notices.isEmpty { message = notices.joined(separator: "\n\n") }
+            ready = true
+            if needsReload { loadEntries() }
+        } catch {
+            if let library, let available = try? await Self.summaries(library.container) {
+                entries = available
+            }
+            startupError = error.localizedDescription
         }
     }
 
-    // MARK: - Load
+    private func migrate(_ library: Library, recover: Bool) async throws -> SpottingMigrator.Receipt {
+        let updates = AsyncStream<SpottingMigrator.Progress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let worker = Task.detached(priority: .userInitiated) {
+            defer { updates.continuation.finish() }
+            return try SpottingMigrator.run(into: library.container, directory: PersistenceController.directory,
+                                            defaults: .standard, recover: recover) { progress in
+                updates.continuation.yield(progress)
+            }
+        }
+        defer { migrationProgress = nil }
+        for await progress in updates.stream { migrationProgress = progress }
+        return try await worker.value
+    }
+
+    func recoverMissing() async {
+        guard let library, !recovering else { return }
+        recovering = true
+        do {
+            let report = try await migrate(library, recover: true)
+            recovering = false
+            loadEntries()
+            message = "Recovery finished. Existing entries were kept. \(report.retainedVariants) older versions differed and remain in the original library."
+        } catch {
+            recovering = false
+            loadEntries()
+            message = "Recovery could not finish. \(error.localizedDescription)"
+        }
+    }
+
+    private static func summaries(_ container: ModelContainer) async throws -> [SpottingEntry] {
+        try await SpottingReader(container: container).entries()
+    }
 
     func loadEntries() {
         needsReload = true
-        guard loadTask == nil else { return }
-
-        let container = ModelContainer.tailTag
-        loadTask = Task { [weak self] in
-            guard let self else { return }
+        guard ready, let library, loadTask == nil else { return }
+        loadTask = Task {
             defer { loadTask = nil }
-
             while needsReload {
                 needsReload = false
                 do {
-                    let loadedEntries = try await Task.detached(priority: .userInitiated) {
-                        // Keep the context, models, and external photo reads off the main actor.
-                        // A fresh context also sees the latest saved and imported changes.
-                        let context = ModelContext(container)
-                        context.autosaveEnabled = false
-                        let descriptor = FetchDescriptor<SpottingRecord>(
-                            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
-                        )
-                        let records = try context.fetch(descriptor)
-                        // Keep entries whose photos haven't arrived from CloudKit yet.
-                        return records.map { $0.asEntry }
-                    }.value
-
-                    // A save or sync during the fetch requires a fresh snapshot.
+                    let snapshot = try await Self.summaries(library.container)
                     if !needsReload {
-                        entries = loadedEntries
+                        entries = snapshot
+                        revision += 1
+                        TailTagSpotlightIndexer.shared.refresh(library.container)
                     }
                 } catch {
-                    // Preserve the last successful snapshot if a refresh fails.
-                    print("Error loading entries: \(error.localizedDescription)")
+                    message = "Couldn’t refresh the library. \(error.localizedDescription)"
                 }
             }
         }
     }
 
-    private func saveContext() {
-        do {
-            try modelContext.save()
-            loadEntries()
-        } catch {
-            print("Error saving context: \(error.localizedDescription)")
+    func detail(for id: UUID) async throws -> SpottingEntry {
+        guard let library else { throw LibraryError.unavailable }
+        return try await Task.detached {
+            let context = ModelContext(library.container)
+            guard let row = try SpottingReader.records(context, ids: [id], limit: 1).first else { throw LibraryError.missingRecord }
+            return row.fullEntry
+        }.value
+    }
+
+    func preview(for id: UUID) async -> (UIImage?, Int) {
+        guard let library else { return (nil, 0) }
+        return await Task.detached {
+            let context = ModelContext(library.container)
+            guard let row = try? SpottingReader.records(context, ids: [id], limit: 1).first else { return (nil, 0) }
+            let photos = row.attachments
+            let data = photos.first(where: { !$0.data.isEmpty })?.data
+            return (data.flatMap { Self.thumbnail($0, pixels: 850) }, photos.count)
+        }.value
+    }
+
+    nonisolated static func thumbnail(_ data: Data, pixels: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
+    }
+
+    // Only newly selected photos pass through this compressor, once.
+    static func compressImageData(_ data: Data) -> Data {
+        guard data.count > 800 * 1024, let image = thumbnail(data, pixels: 2560) else { return data }
+        for quality in [0.85, 0.7, 0.5, 0.35] {
+            if let bytes = image.jpegData(compressionQuality: quality), !bytes.isEmpty,
+               bytes.count <= 800 * 1024 || (quality == 0.35 && bytes.count < data.count) {
+                return bytes
+            }
+        }
+        return data
+    }
+
+    // Use a short-lived context per edit. Discarding a failed context also
+    // avoids rolling back unresolved external blobs into the main context.
+    private func write(_ change: (ModelContext) throws -> Void) throws {
+        guard ready, let library, !recovering else { throw LibraryError.unavailable }
+        let context = ModelContext(library.container)
+        context.autosaveEnabled = false
+        try change(context)
+        try context.save()
+        loadEntries()
+    }
+
+    func addEntry(_ entry: SpottingEntry) throws {
+        try write { context in
+            guard try context.find(entry.id) == nil else { throw LibraryError.duplicate }
+            SpottingRecord.insert(entry, into: context)
         }
     }
 
-    // MARK: - Image Compression
-
-    static func compressImageData(_ data: Data, maxSizeKB: Int = 800) -> Data {
-        guard let image = UIImage(data: data) else { return data }
-
-        var compression: CGFloat = 0.8
-        var imageData = image.jpegData(compressionQuality: compression)
-        let maxBytes = maxSizeKB * 1024
-
-        while let d = imageData, d.count > maxBytes && compression > 0.1 {
-            compression -= 0.1
-            imageData = image.jpegData(compressionQuality: compression)
-        }
-
-        if let d = imageData, d.count > maxBytes {
-            let scale = sqrt(Double(maxBytes) / Double(d.count))
-            let newSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-            UIGraphicsBeginImageContextWithOptions(newSize, false, 1.0)
-            image.draw(in: CGRect(origin: .zero, size: newSize))
-            let resizedImage = UIGraphicsGetImageFromCurrentImageContext()
-            UIGraphicsEndImageContext()
-            imageData = resizedImage?.jpegData(compressionQuality: 0.7)
-        }
-
-        return imageData ?? data
-    }
-
-    // MARK: - CRUD
-
-    func addEntry(_ entry: SpottingEntry) {
-        let record = SpottingRecord(
-            id: entry.id,
-            registration: entry.registration,
-            airline: entry.airline,
-            location: entry.location,
-            aircraftType: entry.aircraftType,
-            notes: entry.notes,
-            timestamp: entry.timestamp
-        )
-        modelContext.insert(record)
-
-        for (index, photoData) in entry.photos.enumerated() {
-            let photo = PhotoRecord(data: SpottingStore.compressImageData(photoData), index: index)
-            record.photoRecords.append(photo)
-            modelContext.insert(photo)
-        }
-
-        saveContext()
-        Task {
-            await TailTagSpotlightIndexer.index(entry)
+    func deleteSpotting(_ entry: SpottingEntry) throws {
+        try write { context in
+            guard let record = try context.find(entry.id) else { throw LibraryError.missingRecord }
+            context.delete(record)
         }
     }
 
-    func deleteEntry(_ entry: SpottingEntry) {
-        let id = entry.id
-        let descriptor = FetchDescriptor<SpottingRecord>(
-            predicate: #Predicate { $0.id == id }
-        )
-        do {
-            if let record = try modelContext.fetch(descriptor).first {
-                modelContext.delete(record)
-                saveContext()
-                Task {
-                    await TailTagSpotlightIndexer.deleteSpotting(with: entry.id)
+    func updateSpotting(_ edited: SpottingEntry, original: SpottingEntry) throws {
+        try write { context in
+            try Self.edit(edited, original: original, in: context)
+        }
+    }
+
+    static func edit(_ edited: SpottingEntry, original: SpottingEntry, in context: ModelContext) throws {
+        guard let row = try context.find(original.id) else { throw LibraryError.missingRecord }
+        var baseline = original
+        baseline.photos = []
+        guard row.summary == baseline, edited.id == original.id else { throw LibraryError.changed }
+
+        if edited.photos != original.photos {
+            var remaining = row.attachments
+            guard !remaining.contains(where: { $0.data.isEmpty }),
+                  remaining.map(\.data) == original.photos else { throw LibraryError.changed }
+            for (index, bytes) in edited.photos.enumerated() where !bytes.isEmpty {
+                if let existing = remaining.firstIndex(where: { $0.data == bytes }) {
+                    remaining.remove(at: existing).index = index
+                } else {
+                    context.insert(PhotoRecord(bytes, index: index, owner: row))
                 }
             }
-        } catch {
-            print("Error deleting entry: \(error.localizedDescription)")
+            for removed in remaining { context.delete(removed) }
         }
+        row.applyMetadata(edited)
     }
 
-    func deleteSpotting(_ spotting: SpottingEntry) {
-        deleteEntry(spotting)
-    }
-
-    func updateSpotting(_ updatedSpotting: SpottingEntry) {
-        let id = updatedSpotting.id
-        let descriptor = FetchDescriptor<SpottingRecord>(
-            predicate: #Predicate { $0.id == id }
-        )
-        do {
-            if let record = try modelContext.fetch(descriptor).first {
-                record.registration = updatedSpotting.registration
-                record.airline = updatedSpotting.airline
-                record.location = updatedSpotting.location
-                record.aircraftType = updatedSpotting.aircraftType
-                record.notes = updatedSpotting.notes
-                record.timestamp = updatedSpotting.timestamp
-
-                // Replace photos
-                for photo in record.photoRecords {
-                    modelContext.delete(photo)
-                }
-                record.photoRecords.removeAll()
-
-                for (index, photoData) in updatedSpotting.photos.enumerated() {
-                    let photo = PhotoRecord(
-                        data: SpottingStore.compressImageData(photoData),
-                        index: index
-                    )
-                    record.photoRecords.append(photo)
-                    modelContext.insert(photo)
-                }
-
-                saveContext()
-                Task {
-                    await TailTagSpotlightIndexer.index(updatedSpotting)
-                }
-            }
-        } catch {
-            print("Error updating entry: \(error.localizedDescription)")
-        }
-    }
-
-    func clearAllEntries() {
-        do {
-            try modelContext.delete(model: SpottingRecord.self)
-            try modelContext.save()
-            loadEntries()
-            Task {
-                await TailTagSpotlightIndexer.deleteAllSpottingEntries()
-            }
-        } catch {
-            print("Error clearing entries: \(error.localizedDescription)")
+    func clearAllEntries() throws {
+        try write { context in
+            try context.delete(model: SpottingRecord.self)
         }
     }
 
@@ -227,12 +265,8 @@ class SpottingStore: ObservableObject {
 
     func filteredEntries(searchText: String) -> [SpottingEntry] {
         guard !searchText.isEmpty else { return entries }
-        return entries.filter { entry in
-            entry.registration.localizedCaseInsensitiveContains(searchText) ||
-            entry.airline.localizedCaseInsensitiveContains(searchText) ||
-            entry.location.localizedCaseInsensitiveContains(searchText) ||
-            (entry.aircraftType?.localizedCaseInsensitiveContains(searchText) ?? false)
-        }
+        let query = SpottingSearch(searchText)
+        return entries.filter(query.matches)
     }
 
     var mostRecentEntries: [SpottingEntry] {

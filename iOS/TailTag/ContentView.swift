@@ -13,43 +13,23 @@ struct ContentView: View {
     @State private var selectedTab: TailTagTab = .recent
     @State private var searchText = ""
     @State private var selectedSpotting: SpottingEntry?
-    @State private var showingAddSpotting = false
+    @State private var draft: SpottingDraft?
 
     var body: some View {
-        Group {
-            if appSettings.hasCompletedOnboarding {
-                mainAppView
-            } else {
-                OnboardingView {
-                    appSettings.hasCompletedOnboarding = true
-                }
-                .environmentObject(appSettings)
+        mainAppView
+            .libraryAlert($spottingStore.message)
+            .task(id: intentRouter.request) { await handleRequest() }
+            .onChange(of: spottingStore.revision) { openSpottingIfAvailable() }
+            .sheet(item: $selectedSpotting) { spotting in
+                SpottingDetailView(entry: spotting)
+                    .environmentObject(spottingStore)
+                    .environmentObject(appSettings)
             }
-        }
-        .onAppear {
-            openSearchIfNeeded(intentRouter.searchText)
-            openSpottingIfNeeded(intentRouter.spottingIDToOpen)
-            showAddSpottingIfNeeded(intentRouter.shouldShowAddSpotting)
-        }
-        .onReceive(intentRouter.$searchText) { searchText in
-            openSearchIfNeeded(searchText)
-        }
-        .onReceive(intentRouter.$spottingIDToOpen) { spottingID in
-            openSpottingIfNeeded(spottingID)
-        }
-        .onReceive(intentRouter.$shouldShowAddSpotting) { shouldShowAddSpotting in
-            showAddSpottingIfNeeded(shouldShowAddSpotting)
-        }
-        .sheet(item: $selectedSpotting) { spotting in
-            SpottingDetailView(entry: spotting)
-                .environmentObject(spottingStore)
-                .environmentObject(appSettings)
-        }
-        .sheet(isPresented: $showingAddSpotting) {
-            AddSpottingView()
-                .environmentObject(spottingStore)
-                .environmentObject(appSettings)
-        }
+            .sheet(item: $draft) { draft in
+                AddSpottingView(draft: draft)
+                    .environmentObject(spottingStore)
+                    .environmentObject(appSettings)
+            }
     }
 
     private var mainAppView: AnyView {
@@ -106,28 +86,44 @@ struct ContentView: View {
         }
     }
 
-    private func openSearchIfNeeded(_ searchText: String?) {
-        guard let searchText, !searchText.isEmpty else { return }
-        self.searchText = searchText
-        selectedTab = .search
-        intentRouter.clearSearchRequest()
-    }
-
-    private func openSpottingIfNeeded(_ spottingID: UUID?) {
-        guard let spottingID,
-              let spotting = spottingStore.entries.first(where: { $0.id == spottingID }) else {
+    private func handleRequest() async {
+        switch intentRouter.request {
+        case let .search(text):
+            searchText = text
+            selectedTab = .search
+        case let .open(id):
+            openSpottingIfAvailable()
+            guard intentRouter.request == .open(id) else { return }
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, intentRouter.request == .open(id) else { return }
+            spottingStore.message = "This spotting isn’t on this device. It may have been deleted or may still be syncing."
+        case let .add(prefill):
+            selectedTab = .recent
+            draft = prefill
+        case nil:
             return
         }
-
-        selectedTab = .recent
-        selectedSpotting = spotting
-        intentRouter.clearSpottingOpenRequest()
+        intentRouter.request = nil
     }
 
-    private func showAddSpottingIfNeeded(_ shouldShowAddSpotting: Bool) {
-        guard shouldShowAddSpotting else { return }
+    private func openSpottingIfAvailable() {
+        guard case let .open(id) = intentRouter.request,
+              let spotting = spottingStore.entries.first(where: { $0.id == id }) else { return }
         selectedTab = .recent
-        showingAddSpotting = true
-        intentRouter.clearAddSpottingRequest()
+        selectedSpotting = spotting
+        intentRouter.request = nil
+    }
+}
+
+extension View {
+    func libraryAlert(_ message: Binding<String?>) -> some View {
+        alert("TailTag Library", isPresented: Binding(
+            get: { message.wrappedValue != nil },
+            set: { if !$0 { message.wrappedValue = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(message.wrappedValue ?? "")
+        }
     }
 }

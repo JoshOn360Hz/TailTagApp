@@ -2,23 +2,21 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var appSettings: AppSettings
-    @EnvironmentObject var spottingStore: SpottingStore
 
     var body: some View {
-        NavigationView {
-            List {
-
-                AppearanceSettingsView(settings: appSettings)
-
-                AppSettingsView()
-                
-                iCloudSyncSettingsView()
-
-                AboutSettingsView()
+        NavigationStack {
+            VStack(spacing: 0) {
+                LibraryHeader(title: "Settings")
+                List {
+                    AppearanceSettingsView(settings: appSettings)
+                    AppSettingsView()
+                    iCloudSyncSettingsView()
+                    AboutSettingsView()
+                }
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .navigationViewStyle(.stack)
     }
 }

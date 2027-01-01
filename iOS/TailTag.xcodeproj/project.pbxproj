@@ -6,7 +6,18 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		B1FDCF6430E7BB85002C6539 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B190D2E02E0B97A600EB711C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B190D2E72E0B97A600EB711C;
+			remoteInfo = TailTag;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		ABD21001002F080000001002 /* TailTagLibraryTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = TailTagLibraryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B190D2E82E0B97A600EB711C /* TailTag.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TailTag.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -21,6 +32,11 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		ABD21001002F080000001003 /* TailTagLibraryTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TailTagLibraryTests;
+			sourceTree = "<group>";
+		};
 		B190D2EA2E0B97A600EB711C /* TailTag */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -46,6 +62,7 @@
 			isa = PBXGroup;
 			children = (
 				B190D2EA2E0B97A600EB711C /* TailTag */,
+				ABD21001002F080000001003 /* TailTagLibraryTests */,
 				B190D2E92E0B97A600EB711C /* Products */,
 			);
 			sourceTree = "<group>";
@@ -54,6 +71,7 @@
 			isa = PBXGroup;
 			children = (
 				B190D2E82E0B97A600EB711C /* TailTag.app */,
+				ABD21001002F080000001002 /* TailTagLibraryTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -61,6 +79,25 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		ABD21001002F080000001001 /* TailTagLibraryTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ABD21001002F080000001005 /* Build configuration list for PBXNativeTarget "TailTagLibraryTests" */;
+			buildPhases = (
+				ABD21001002F080000001004 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				ABD21001002F080000001008 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				ABD21001002F080000001003 /* TailTagLibraryTests */,
+			);
+			name = TailTagLibraryTests;
+			productName = TailTagLibraryTests;
+			productReference = ABD21001002F080000001002 /* TailTagLibraryTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		B190D2E72E0B97A600EB711C /* TailTag */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B190D2F32E0B97A800EB711C /* Build configuration list for PBXNativeTarget "TailTag" */;
@@ -112,6 +149,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				ABD21001002F080000001001 /* TailTagLibraryTests */,
 				B190D2E72E0B97A600EB711C /* TailTag */,
 			);
 		};
@@ -128,6 +166,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		ABD21001002F080000001004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B190D2E42E0B97A600EB711C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -137,7 +182,45 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		ABD21001002F080000001008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B190D2E72E0B97A600EB711C /* TailTag */;
+			targetProxy = B1FDCF6430E7BB85002C6539 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		ABD21001002F080000001006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = VCZ6LUVE4J;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Josh.TailTag.LibraryTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TailTag.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TailTag";
+			};
+			name = Debug;
+		};
+		ABD21001002F080000001007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = VCZ6LUVE4J;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Josh.TailTag.LibraryTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TailTag.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TailTag";
+			};
+			name = Release;
+		};
 		B190D2F12E0B97A800EB711C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -346,6 +429,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		ABD21001002F080000001005 /* Build configuration list for PBXNativeTarget "TailTagLibraryTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ABD21001002F080000001006 /* Debug */,
+				ABD21001002F080000001007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		B190D2E32E0B97A600EB711C /* Build configuration list for PBXProject "TailTag" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

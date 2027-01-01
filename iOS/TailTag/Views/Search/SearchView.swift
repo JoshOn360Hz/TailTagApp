@@ -12,16 +12,13 @@ struct SearchView: View {
         self.usesLocalSearchField = usesLocalSearchField
     }
     
-    var filteredAndSortedEntries: [SpottingEntry] {
-        spottingStore.filteredAndSortedEntries(searchText: searchText, sortOption: selectedSortOption)
-    }
     
     var body: some View {
+        let filteredAndSortedEntries = spottingStore.filteredAndSortedEntries(searchText: searchText, sortOption: selectedSortOption)
         NavigationView {
             VStack(spacing: 0) {
+                LibraryHeader(title: "Search")
                 if spottingStore.entries.isEmpty {
-                    EmptyStateView()
-                } else if searchText.isEmpty && spottingStore.entries.isEmpty {
                     EmptyStateView()
                 } else if !searchText.isEmpty && filteredAndSortedEntries.isEmpty {
                     VStack(spacing: 16) {
@@ -60,7 +57,7 @@ struct SearchView: View {
                                 .padding(.bottom, 8)
                             }
                             
-                            ForEach(searchText.isEmpty ? spottingStore.sortedEntries(by: selectedSortOption) : filteredAndSortedEntries) { entry in
+                            ForEach(filteredAndSortedEntries) { entry in
                                 SpottingCardView(entry: entry)
                             }
                         }
@@ -69,8 +66,7 @@ struct SearchView: View {
                     }
                 }
             }
-            .navigationTitle("Search")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .modifier(SearchableIfNeeded(isEnabled: usesLocalSearchField, searchText: $searchText))
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -97,7 +93,7 @@ private struct SearchableIfNeeded: ViewModifier {
 
     func body(content: Content) -> some View {
         if isEnabled {
-            content.searchable(text: $searchText, prompt: "Search aircraft, airlines, places...")
+            content.searchable(text: $searchText, prompt: "Aircraft, airlines, places, dates…")
         } else {
             content
         }

@@ -23,14 +23,21 @@ class AppSettings: ObservableObject {
         didSet { saveICloudSyncSetting() }
     }
 
-    private let userDefaults = UserDefaults.standard
+    private let userDefaults: UserDefaults
     private let accentColorKey = "AccentColor"
     private let colorSchemeKey = "ColorScheme"
     private let appIconKey = "AppIcon"
-    private let onboardingKey = "HasCompletedOnboarding"
+    static let onboardingKey = "HasCompletedOnboarding"
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        userDefaults = defaults
         loadSettings()
+    }
+
+    func finishOnboarding(sync: Bool) {
+        // The first store open reads the preference when onboarding completes.
+        iCloudSyncEnabled = sync
+        hasCompletedOnboarding = true
     }
 
     private func saveAccentColor() {
@@ -52,7 +59,7 @@ class AppSettings: ObservableObject {
     }
 
     private func saveOnboardingStatus() {
-        userDefaults.set(hasCompletedOnboarding, forKey: onboardingKey)
+        userDefaults.set(hasCompletedOnboarding, forKey: Self.onboardingKey)
     }
 
     private func saveICloudSyncSetting() {
@@ -76,7 +83,7 @@ class AppSettings: ObservableObject {
         }
 
         self.currentAppIcon = userDefaults.string(forKey: appIconKey)
-        self.hasCompletedOnboarding = userDefaults.bool(forKey: onboardingKey)
+        self.hasCompletedOnboarding = userDefaults.bool(forKey: Self.onboardingKey)
         self.iCloudSyncEnabled = userDefaults.bool(forKey: PersistenceController.iCloudSyncKey)
     }
 }

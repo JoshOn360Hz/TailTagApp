@@ -35,6 +35,8 @@ struct EditSpottingView: View {
         _timestamp = State(initialValue: spotting.timestamp)
     }
     
+    @State private var errorMessage: String?
+
     var body: some View {
         NavigationView {
             Form {
@@ -171,6 +173,7 @@ struct EditSpottingView: View {
                 }
             }
         }
+        .libraryAlert($errorMessage)
         .navigationViewStyle(.stack)
         .onChange(of: selectedPhotos) { _, newPhotos in
             Task { @MainActor in
@@ -220,7 +223,6 @@ struct EditSpottingView: View {
     }
     
     private func saveChanges() {
-        guard !photosData.isEmpty else { return }
         var updatedSpotting = spotting
         updatedSpotting.photos = photosData
         updatedSpotting.registration = registration.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -230,13 +232,17 @@ struct EditSpottingView: View {
         updatedSpotting.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes.trimmingCharacters(in: .whitespacesAndNewlines)
         updatedSpotting.timestamp = timestamp
         
-        spottingStore.updateSpotting(updatedSpotting)
-        dismiss()
+        do {
+            try spottingStore.updateSpotting(updatedSpotting, original: spotting)
+            dismiss()
+        } catch { errorMessage = error.localizedDescription }
     }
     
     private func deleteSpotting() {
-        spottingStore.deleteSpotting(spotting)
-        dismiss()
+        do {
+            try spottingStore.deleteSpotting(spotting)
+            dismiss()
+        } catch { errorMessage = error.localizedDescription }
     }
     
     private func detectAircraftInfoFromImage(_ image: UIImage) {

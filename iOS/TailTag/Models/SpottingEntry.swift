@@ -1,7 +1,7 @@
 import SwiftUI
 import Foundation
 
-struct SpottingEntry: Identifiable, Hashable, Codable, Sendable {
+nonisolated struct SpottingEntry: Identifiable, Hashable, Codable, Sendable {
     let id: UUID
     var photos: [Data]
     var registration: String
@@ -18,7 +18,7 @@ struct SpottingEntry: Identifiable, Hashable, Codable, Sendable {
     
     init(id: UUID = UUID(), photos: [Data], registration: String, airline: String, location: String, aircraftType: String? = nil, notes: String? = nil, timestamp: Date = Date()) {
         self.id = id
-        self.photos = photos.isEmpty ? [Data()] : photos
+        self.photos = photos.filter { !$0.isEmpty }
         self.registration = registration
         self.airline = airline
         self.location = location
